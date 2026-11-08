@@ -1,0 +1,15 @@
+{
+  "/*": {
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Embedder-Policy": "require-corp",
+    "X-Content-Type-Options": "nosniff"
+  },
+  "/preview-runtime/*": {
+    "X-Frame-Options": "SAMEORIGIN",
+    "Cache-Control": "no-store"
+  },
+  "/preview-sw.js": {
+    "Cache-Control": "no-store",
+    "Service-Worker-Allowed": "/"
+  }
+}

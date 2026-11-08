@@ -1,0 +1,24 @@
+FROM node:24-bookworm-slim AS development
+ENV COREPACK_HOME=/opt/corepack
+RUN corepack enable && corepack prepare pnpm@10.30.3 --activate
+WORKDIR /app
+COPY --chown=node:node . .
+RUN pnpm install --frozen-lockfile
+ENV NODE_ENV=development NEXT_TELEMETRY_DISABLED=1
+USER node
+EXPOSE 3000
+CMD ["pnpm", "--filter", "@workspace/web", "dev", "--hostname", "0.0.0.0"]
+
+FROM development AS build
+ARG API_INTERNAL_URL=http://api:4000
+ENV NODE_ENV=production API_INTERNAL_URL=$API_INTERNAL_URL NEXT_TELEMETRY_DISABLED=1
+RUN pnpm --filter @workspace/web build
+
+FROM node:24-bookworm-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+COPY --from=build --chown=node:node /app/apps/web/.next/standalone ./
+COPY --from=build --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
+USER node
+EXPOSE 3000
+CMD ["node", "apps/web/server.js"]

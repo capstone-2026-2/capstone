@@ -1,0 +1,11 @@
+node_modules/
+.next/
+dist/
+.env
+.env.*.local
+*.tsbuildinfo
+coverage/
+.cache/
+apps/web/public/preview-runtime/
+apps/web/public/preview-sw.js
+apps/web/out/

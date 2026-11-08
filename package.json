@@ -1,0 +1,41 @@
+{
+  "name": "ai-agent-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.30.3",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter './apps/*' dev",
+    "typecheck": "tsc --noEmit && pnpm -r typecheck",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "db:migrate": "tsx packages/persistence/src/migrate.ts",
+    "build": "pnpm --filter @workspace/web build",
+    "preview:convert": "node packages/preview/scripts/prepare.mjs --convert",
+    "start:api": "tsx apps/api/src/main.ts"
+  },
+  "devDependencies": {
+    "@earendil-works/chord": "1.5.0",
+    "@earendil-works/pi-durable": "1.5.0",
+    "@eslint/js": "^9.39.2",
+    "@types/node": "^24.10.0",
+    "@types/pg": "^8.16.0",
+    "@workspace/api": "workspace:*",
+    "@workspace/contracts": "workspace:*",
+    "@workspace/persistence": "workspace:*",
+    "@workspace/preview": "workspace:*",
+    "@workspace/runtime": "workspace:*",
+    "@workspace/sandbox": "workspace:*",
+    "eslint": "^9.39.2",
+    "fake-indexeddb": "^6.2.4",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "pg": "^8.16.3",
+    "prettier": "^3.9.10",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.54.0",
+    "vitest": "^4.0.18"
+  }
+}

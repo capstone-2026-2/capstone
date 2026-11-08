@@ -1,0 +1,10 @@
+FROM docker.io/library/docker:29-cli
+RUN apk add --no-cache ca-certificates curl python3 podman
+RUN curl -fL --retry 3 https://github.com/container2wasm/container2wasm/releases/download/v0.8.5/container2wasm-v0.8.5-linux-amd64.tar.gz -o /tmp/c2w.tar.gz \
+    && echo '95112619c1d9dd61d2b1000ac5695e935ec05c100f6a854c093e0f3c875908f4  /tmp/c2w.tar.gz' | sha256sum -c - \
+    && tar -xzf /tmp/c2w.tar.gz -C /usr/local/bin c2w \
+    && rm /tmp/c2w.tar.gz
+COPY deploy/preview/convert.py /usr/local/lib/preview-convert.py
+COPY deploy/preview/converter-builder.py /usr/local/bin/preview-builder
+RUN sed -i 's/\r$//' /usr/local/bin/preview-builder && chmod 755 /usr/local/bin/preview-builder && mkdir /out
+ENTRYPOINT ["python3", "/usr/local/lib/preview-convert.py"]

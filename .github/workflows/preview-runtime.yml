@@ -1,0 +1,63 @@
+name: Preview runtime
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preview-runtime
+  cancel-in-progress: false
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Free up disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Compare converted assets with container sources
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p apps/web/public/preview-runtime
+          manifest=apps/web/public/preview-runtime/manifest.json
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/${GITHUB_REPOSITORY}/contents/manifest.json?ref=preview-runtime" > "$manifest" \
+            || rm -f "$manifest"
+          if node packages/preview/scripts/prepare.mjs --check; then
+            echo 'convert=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'convert=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Convert container image to WASM
+        if: steps.check.outputs.convert == 'true'
+        run: |
+          rm -rf apps/web/public/preview-runtime
+          pnpm preview:convert
+
+      - name: Replace preview-runtime branch
+        if: steps.check.outputs.convert == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash deploy/preview/publish-branch.sh apps/web/public/preview-runtime preview-runtime

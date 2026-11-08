@@ -1,0 +1,20 @@
+{
+  "name": "@workspace/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./builtin-skills": "./src/builtin-skills.ts",
+    "./skills": "./src/skills.ts",
+    ".": "./src/index.ts",
+    "./config": "./src/config.ts",
+    "./errors": "./src/errors.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "yaml": "^2.4.2",
+    "zod": "^4.3.6"
+  }
+}

@@ -1,0 +1,63 @@
+import type { inferRouterInputs, inferRouterOutputs } from '@trpc/server';
+import type { AppRouter } from '@workspace/api/router';
+import type { LocalModelName } from './local-models.ts';
+import type {
+  ChatMessage,
+  QueueItem,
+  Snapshot,
+  ToolCall,
+  WorkspaceEvent,
+} from '@workspace/contracts';
+import type { SkillSnapshot } from '@workspace/contracts/skills';
+
+export type Outputs = inferRouterOutputs<AppRouter>;
+export type Inputs = inferRouterInputs<AppRouter>;
+export interface PreviewActor {
+  userId: string;
+  workspaceId: string;
+}
+export interface ModelSettings {
+  provider?: 'local' | 'server';
+  localModel?: LocalModelName;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  allowedOrigins: string[];
+}
+export interface StoredFile {
+  path: string;
+  data: Blob;
+  mtimeMs: number;
+}
+export interface WireMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | null;
+  tool_call_id?: string;
+  tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[];
+}
+export interface Request extends QueueItem {
+  skillIds: string[];
+  skills: SkillSnapshot[];
+  kind: 'input' | 'continue';
+  started: boolean;
+}
+export interface Session {
+  summary: Snapshot['session'];
+  messages: ChatMessage[];
+  wire: WireMessage[];
+  requests: Request[];
+  tools: ToolCall[];
+  files: StoredFile[];
+  artifacts: Outputs['files']['artifacts'];
+  events: WorkspaceEvent[];
+  sequence: number;
+}
+export interface State {
+  generation: string;
+  settings: ModelSettings;
+  sessions: Record<string, Session>;
+  projects: Record<string, Outputs['projects']['create']>;
+  library: Record<string, Outputs['library']['list'][number] & { data: Blob }>;
+  skills: Record<string, Outputs['skills']['get']>;
+  registrations: Record<string, string>;
+}

@@ -1,0 +1,27 @@
+FROM node:24-bookworm-slim
+ARG OPENSHELL_VERSION=0.1.7
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl openssh-client tini && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "$TARGETARCH" in amd64) task_arch=x86_64 ;; arm64) task_arch=aarch64 ;; *) echo "Unsupported architecture: $TARGETARCH"; exit 1 ;; esac; \
+    task_asset="openshell-${task_arch}-unknown-linux-musl.tar.gz"; \
+    task_release="https://github.com/NVIDIA/OpenShell/releases/download/v${OPENSHELL_VERSION}"; \
+    mkdir -p /opt/openshell-cli; \
+    curl -fsSL "${task_release}/${task_asset}" -o "/opt/openshell-cli/${task_asset}"; \
+    curl -fsSL "${task_release}/openshell-checksums-sha256.txt" -o /opt/openshell-cli/checksums.txt; \
+    cd /opt/openshell-cli; \
+    grep " ${task_asset}$" checksums.txt | sha256sum -c -; \
+    tar -xzf "$task_asset"; \
+    install -m 0755 openshell /usr/local/bin/openshell; \
+    rm -rf /opt/openshell-cli
+ENV COREPACK_HOME=/opt/corepack
+RUN corepack enable && corepack prepare pnpm@10.30.3 --activate
+WORKDIR /app
+COPY . .
+RUN pnpm install --frozen-lockfile
+RUN mkdir -p /data/api /data/config && chown -R node:node /data
+ENV NODE_ENV=production XDG_CONFIG_HOME=/data/config
+USER node
+EXPOSE 4000
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["pnpm", "start:api"]

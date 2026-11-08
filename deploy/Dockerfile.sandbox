@@ -1,0 +1,23 @@
+FROM node:24-bookworm-slim AS daemon
+RUN corepack enable && corepack prepare pnpm@10.30.3 --activate
+WORKDIR /app
+COPY . .
+RUN pnpm install --filter @workspace/sandbox... --prod --frozen-lockfile
+
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv python3-pip bash git curl ca-certificates ripgrep unzip zip procps && rm -rf /var/lib/apt/lists/*
+ENV COREPACK_HOME=/opt/corepack
+RUN corepack enable && corepack prepare pnpm@10.30.3 --activate
+COPY --from=daemon /app/packages/sandbox/node_modules/@earendil-works/pi-env/bin /opt/pi-env/bin
+ARG TARGETARCH
+RUN set -eu; \
+    case "$TARGETARCH" in amd64) task_platform=linux-x64 ;; arm64) task_platform=linux-arm64 ;; *) exit 1 ;; esac; \
+    install -m 0755 "/opt/pi-env/bin/pi-env-${task_platform}/pi-env" /usr/local/bin/pi-env; \
+    useradd --create-home --uid 1001 --shell /bin/bash sandbox; \
+    mkdir -p /workspace/common /workspace/project /workspace/work/results /workspace/work/tmp; \
+    chown -R sandbox:sandbox /workspace
+COPY deploy/sandbox/workspace-files.py /usr/local/lib/workspace-files.py
+COPY deploy/sandbox/workspace-agent.py /usr/local/lib/workspace-agent.py
+USER sandbox
+WORKDIR /home/sandbox
+CMD ["/bin/sleep", "infinity"]

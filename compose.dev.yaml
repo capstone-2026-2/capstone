@@ -1,0 +1,46 @@
+services:
+  migrate:
+    volumes:
+      - ./packages/persistence/src:/app/packages/persistence/src:ro
+      - ./packages/persistence/migrations:/app/packages/persistence/migrations:ro
+
+  api:
+    command:
+      [
+        pnpm,
+        exec,
+        tsx,
+        watch,
+        --include,
+        'packages/*/src/**/*.ts',
+        apps/api/src/main.ts,
+      ]
+    environment:
+      NODE_ENV: development
+      CHOKIDAR_USEPOLLING: 'true'
+      CHOKIDAR_INTERVAL: '1000'
+    volumes:
+      - ./apps/api/src:/app/apps/api/src:ro
+      - ./packages/contracts/src:/app/packages/contracts/src:ro
+      - ./packages/persistence/src:/app/packages/persistence/src:ro
+      - ./packages/runtime/src:/app/packages/runtime/src:ro
+      - ./packages/sandbox/src:/app/packages/sandbox/src:ro
+
+  web:
+    image: ai-workspace-web:dev
+    build:
+      target: development
+    command: [pnpm, --filter, '@workspace/web', dev, --webpack, --hostname, 0.0.0.0]
+    environment:
+      NODE_ENV: development
+      API_INTERNAL_URL: http://api:4000
+      WATCHPACK_POLLING: '1000'
+    volumes:
+      - ./apps/web/app:/app/apps/web/app:ro
+      - ./apps/web/components:/app/apps/web/components:ro
+      - ./apps/web/lib:/app/apps/web/lib:ro
+      - ./apps/web/hooks:/app/apps/web/hooks:ro
+      - ./apps/web/styles:/app/apps/web/styles:ro
+      - ./apps/web/next.config.ts:/app/apps/web/next.config.ts:ro
+      - ./apps/web/postcss.config.mjs:/app/apps/web/postcss.config.mjs:ro
+      - ./packages/contracts/src:/app/packages/contracts/src:ro

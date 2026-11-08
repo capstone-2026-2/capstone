@@ -1,0 +1,29 @@
+{
+  "name": "@workspace/preview",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./settings": "./src/settings.ts",
+    "./downloads": "./src/downloads.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "@trpc/client": "11.24.0",
+    "@trpc/server": "11.24.0",
+    "@workspace/contracts": "workspace:*",
+    "buffer": "^6.0.3",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@bjorn3/browser_wasi_shim": "0.2.21",
+    "@workspace/api": "workspace:*",
+    "esbuild": "^0.27.0",
+    "xterm-pty": "0.9.4"
+  }
+}

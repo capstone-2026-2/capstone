@@ -1,0 +1,28 @@
+{
+  "name": "@workspace/api",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./logging": "./src/logging.ts",
+    "./server": "./src/server.ts",
+    "./router": {
+      "types": "./src/router.ts"
+    }
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file=../../.env src/main.ts",
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@workspace/contracts": "workspace:*",
+    "@workspace/persistence": "workspace:*",
+    "@workspace/sandbox": "workspace:*",
+    "@workspace/runtime": "workspace:*",
+    "@fastify/multipart": "^9.4.0",
+    "@trpc/server": "11.24.0",
+    "fastify": "^5.7.4",
+    "dotenv": "^17.2.3",
+    "zod": "^4.3.6"
+  }
+}

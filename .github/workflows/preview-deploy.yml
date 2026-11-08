@@ -1,0 +1,52 @@
+name: Preview deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preview-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Get container WASM
+        run: |
+          mkdir -p apps/web/public/preview-runtime
+          git fetch -q --depth 1 origin preview-runtime
+          git archive FETCH_HEAD | tar -x -C apps/web/public/preview-runtime
+          node packages/preview/scripts/prepare.mjs --repack
+
+      - name: Build static web
+        run: pnpm build
+        env:
+          NEXT_PUBLIC_PREVIEW_MODE: 'true'
+
+      - name: Write Cloudflare Pages headers
+        run: node deploy/preview/cloudflare-headers.mjs apps/web/out/_headers
+
+      - name: Add password gate (Cloudflare Pages Functions)
+        run: |
+          mkdir -p apps/web/out/functions
+          cp deploy/preview/functions/_middleware.js apps/web/out/functions/_middleware.js
+
+      - name: Replace build branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash deploy/preview/publish-branch.sh apps/web/out build

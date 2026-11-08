@@ -1,0 +1,28 @@
+FROM debian:trixie-slim
+ARG OPENSHELL_VERSION=0.1.7
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl e2fsprogs libgcc-s1 libstdc++6 libssl3t64 zlib1g tini && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "$TARGETARCH" in amd64) task_arch=x86_64 ;; arm64) task_arch=aarch64 ;; *) echo "Unsupported architecture: $TARGETARCH"; exit 1 ;; esac; \
+    task_release="https://github.com/NVIDIA/OpenShell/releases/download/v${OPENSHELL_VERSION}"; \
+    mkdir -p /opt/openshell-download /usr/local/libexec/openshell; \
+    cd /opt/openshell-download; \
+    curl -fsSL "${task_release}/openshell-checksums-sha256.txt" -o checksums.txt; \
+    curl -fsSL "${task_release}/openshell-gateway-checksums-sha256.txt" -o gateway-checksums.txt; \
+    for task_binary in openshell-gateway openshell-driver-vm; do \
+      case "$task_binary" in openshell-gateway) task_checksums=gateway-checksums.txt ;; openshell-driver-vm) task_checksums=checksums.txt ;; esac; \
+      task_asset="${task_binary}-${task_arch}-unknown-linux-gnu.tar.gz"; \
+      echo "Downloading ${task_asset}"; \
+      curl -fsSL "${task_release}/${task_asset}" -o "$task_asset"; \
+      if ! grep " ${task_asset}$" "$task_checksums" > asset.sha256; then echo "Missing checksum for ${task_asset} in ${task_checksums}" >&2; exit 1; fi; \
+      sha256sum -c asset.sha256; \
+      tar -xzf "$task_asset"; \
+    done; \
+    install -m 0755 openshell-gateway /usr/local/bin/openshell-gateway; \
+    install -m 0755 openshell-driver-vm /usr/local/libexec/openshell/openshell-driver-vm; \
+    rm -rf /opt/openshell-download
+COPY deploy/openshell/start-vm.sh /usr/local/bin/start-vm
+RUN sed -i 's/\r$//' /usr/local/bin/start-vm && chmod 0755 /usr/local/bin/start-vm
+WORKDIR /app
+EXPOSE 8080
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/start-vm"]
