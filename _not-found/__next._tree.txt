@@ -1,0 +1,5 @@
+:HL["/_next/static/chunks/1njxy6dy0kxns.css","style"]
+:HL["https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap","style"]
+2:[["children",{"s":"__PAGE__","h":160}]]
+1:[["children",{"s":"/_not-found","h":96,"c":"$Q2"}]]
+0:{"b":"U3y3hk5YVWeS2nRUedvU1","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

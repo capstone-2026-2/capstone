@@ -1,0 +1,11 @@
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  X-Content-Type-Options: nosniff
+/preview-runtime/*
+  X-Frame-Options: SAMEORIGIN
+  Cache-Control: no-store
+/_next/static/media/*
+  Service-Worker-Allowed: /
+/_next/static/media/service-worker*
+  Content-Type: text/javascript; charset=utf-8
