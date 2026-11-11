@@ -4,7 +4,7 @@ import type { ModelSettings, WireMessage } from './types.ts';
 export const toolDefinitions = [
   [
     'bash',
-    'Run a shell command. Python 3 and Node.js are installed. Work in /workspace/work.',
+    'Run a shell command in /workspace/work using only commands supported by the selected sandbox. Unsupported commands return errors; never switch runtimes.',
     { command: { type: 'string' } },
     ['command'],
   ],

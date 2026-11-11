@@ -17,7 +17,8 @@ export interface PreviewActor {
   workspaceId: string;
 }
 export interface ModelSettings {
-  provider?: 'local' | 'server';
+  provider?: 'local' | 'server' | 'terminal';
+  sandbox?: 'almostnode' | 'wasm';
   localModel?: LocalModelName;
   baseUrl: string;
   model: string;

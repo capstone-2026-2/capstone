@@ -59,7 +59,7 @@ const ownedProcedure = procedure.input(sessionInput).use(async ({ ctx, input, ne
 export const appRouter = t.router({
   diagnostics: t.router({
     containers: procedure.query(async ({ ctx }) => ({
-      runtime: 'openshell' as 'openshell' | 'wasm',
+      runtime: 'openshell' as 'openshell' | 'wasm' | 'almostnode',
       containers: await Promise.all(
         (await ctx.runtime.repository.all())
           .filter((row) => row.sandboxId)

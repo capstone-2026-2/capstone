@@ -4,6 +4,7 @@ import { pathInWorkspace } from './data.ts';
 import { Buffer } from 'buffer';
 import { updateContainer, type ContainerDiagnostic } from './diagnostics.ts';
 import { downloadRuntime } from './assets.ts';
+import { almostnodeDocument } from './iframe.ts';
 
 const resultSchema = z.object({
   output: z.string().max(1_000_000),
@@ -38,9 +39,10 @@ export class PreviewContainer {
   private ready: Promise<void>;
   private rejectReady?: (error: Error) => void;
   private disposed = false;
+  private sandbox: 'almostnode' | 'wasm';
   private receive = (event: MessageEvent) => {
     if (
-      event.origin !== location.origin ||
+      event.origin !== (this.sandbox === 'almostnode' ? 'null' : location.origin) ||
       event.source !== this.frame.contentWindow ||
       event.data?.channel !== this.channel
     )
@@ -73,7 +75,9 @@ export class PreviewContainer {
     allowedOrigins: string[],
     signal: AbortSignal,
     sessionId = 'diagnostic',
+    sandbox: 'almostnode' | 'wasm' = 'almostnode',
   ) {
+    this.sandbox = sandbox;
     this.diagnostic = {
       id: this.channel,
       sessionId,
@@ -84,7 +88,7 @@ export class PreviewContainer {
       bootOutput: '',
     };
     this.update('loading');
-    if (!crossOriginIsolated || typeof SharedArrayBuffer === 'undefined') {
+    if (sandbox === 'wasm' && (!crossOriginIsolated || typeof SharedArrayBuffer === 'undefined')) {
       const error = new Error(
         'WASM 실행에는 COOP: same-origin, COEP: require-corp 응답 헤더와 HTTPS가 필요합니다.',
       );
@@ -94,8 +98,11 @@ export class PreviewContainer {
     this.frame = document.createElement('iframe');
     this.frame.hidden = true;
     this.frame.title = '프리뷰 실행 환경';
-    this.frame.src = `/preview-runtime/index.html?instance=${this.channel}`;
-    this.frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    if (sandbox === 'wasm') this.frame.src = `/preview-runtime/index.html?instance=${this.channel}`;
+    this.frame.setAttribute(
+      'sandbox',
+      sandbox === 'wasm' ? 'allow-scripts allow-same-origin' : 'allow-scripts',
+    );
     window.addEventListener('message', this.receive);
     signal.addEventListener('abort', this.dispose, { once: true });
     this.ready = new Promise<void>((resolve, reject) => {
@@ -112,7 +119,7 @@ export class PreviewContainer {
           }, reject);
       };
       this.frame.onerror = () =>
-        reject(new Error('WASM 실행 파일을 불러오지 못했습니다. 이미지 변환 절차를 확인하십시오.'));
+        reject(new Error('샌드박스 실행 파일을 불러오지 못했습니다. 실행 자산을 확인하십시오.'));
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
     this.ready = this.ready
@@ -121,9 +128,12 @@ export class PreviewContainer {
         throw error;
       })
       .finally(() => clearTimeout(timer));
-    void downloadRuntime().then(
-      () => {
+    void (
+      sandbox === 'wasm' ? downloadRuntime() : almostnodeDocument(allowedOrigins, this.channel)
+    ).then(
+      (html) => {
         if (this.disposed) return;
+        if (typeof html === 'string') this.frame.srcdoc = html;
         timer = setTimeout(
           () =>
             this.rejectReady?.(
@@ -153,7 +163,7 @@ export class PreviewContainer {
       this.waiters.set(id, { resolve, reject, timer });
       this.frame.contentWindow?.postMessage(
         { channel: this.channel, id, type, value },
-        location.origin,
+        this.sandbox === 'almostnode' ? '*' : location.origin,
       );
     });
   }

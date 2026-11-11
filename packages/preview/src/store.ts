@@ -2,6 +2,11 @@ import { TRPCError } from '@trpc/server';
 import type { PreviewActor, Session, State } from './types.ts';
 import { z } from 'zod';
 import { defaultLocalModel } from './local-models.ts';
+import { IDBFactory } from 'fake-indexeddb';
+
+// Shared by stores in this document, never backed by the browser's real IndexedDB.
+const memoryDatabase = new IDBFactory();
+const pageId = crypto.randomUUID();
 
 export const defaultActor: Readonly<PreviewActor> = Object.freeze({
   userId: '00000000-0000-4000-8000-000000000001',
@@ -9,11 +14,12 @@ export const defaultActor: Readonly<PreviewActor> = Object.freeze({
 });
 export const emptySettings = () => ({
   provider: 'local' as const,
+  sandbox: 'almostnode' as const,
   localModel: defaultLocalModel,
   baseUrl: '',
   model: '',
   apiKey: '',
-  allowedOrigins: [] as string[],
+  allowedOrigins: ['https://registry.npmjs.org'],
 });
 export function initialState(): State {
   return {
@@ -41,12 +47,12 @@ export class PreviewStore {
   private generation?: string;
   constructor(readonly actor: Readonly<PreviewActor>) {
     this.actor = Object.freeze(z.object({ userId: z.uuid(), workspaceId: z.uuid() }).parse(actor));
-    this.scope = `workspace-preview:${encodeURIComponent(actor.workspaceId)}:${encodeURIComponent(actor.userId)}`;
+    this.scope = `workspace-preview:${pageId}:${encodeURIComponent(actor.workspaceId)}:${encodeURIComponent(actor.userId)}`;
   }
   private open() {
     if (!this.database)
       this.database = new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open(this.scope, 1);
+        const request = memoryDatabase.open(this.scope, 1);
         request.onupgradeneeded = () => request.result.createObjectStore('state');
         request.onsuccess = () => {
           request.result.onversionchange = () => {

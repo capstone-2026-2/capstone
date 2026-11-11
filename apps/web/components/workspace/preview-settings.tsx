@@ -68,7 +68,7 @@ export function PreviewSettings() {
     if (
       busy ||
       !(await confirm(
-        '모든 탭의 실행을 중단합니다. 대화·파일·프로젝트·스킬·모델 설정·API 키·WASM 캐시를 모두 삭제합니다. 초기화하겠습니까?',
+        '현재 탭의 실행을 중단하고 메모리의 대화·파일·프로젝트·스킬·모델 설정·API 키와 WASM 캐시를 삭제합니다. 초기화하겠습니까?',
       ))
     )
       return;
@@ -94,7 +94,10 @@ export function PreviewSettings() {
           때마다 모델을 다시 내려받습니다. 모델 서버는 OpenAI 호환 Chat Completions 서버를 직접
           호출합니다. 서버에서 이 사이트의 CORS 요청을 허용해야 합니다.
         </p>
-        <p>API 키는 이 브라우저의 IndexedDB에 저장합니다. 키는 컨테이너에 전달하지 않습니다.</p>
+        <p>
+          대화·파일·설정·API 키는 현재 탭의 메모리에만 보관하며 새로고침하면 사라집니다. API 키는
+          컨테이너에 전달하지 않습니다.
+        </p>
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -117,12 +120,18 @@ export function PreviewSettings() {
                 onChange={(event) =>
                   setSettings({
                     ...settings,
-                    provider: event.target.value === 'local' ? 'local' : 'server',
+                    provider:
+                      event.target.value === 'terminal'
+                        ? 'terminal'
+                        : event.target.value === 'local'
+                          ? 'local'
+                          : 'server',
                   })
                 }
               >
                 <NativeSelectOption value="local">로컬 모델 (WebGPU)</NativeSelectOption>
                 <NativeSelectOption value="server">모델 서버</NativeSelectOption>
+                <NativeSelectOption value="terminal">터미널 (모델 없이 테스트)</NativeSelectOption>
               </NativeSelect>
             </label>
             {settings.provider === 'local' && (
@@ -145,7 +154,13 @@ export function PreviewSettings() {
                 </NativeSelect>
               </label>
             )}
-            {settings.provider !== 'local' && (
+            {settings.provider === 'terminal' && (
+              <p>
+                입력한 명령을 bash 도구로 실행하고 출력을 그대로 응답합니다. 모델 다운로드와 모델
+                서버 호출이 없습니다.
+              </p>
+            )}
+            {settings.provider !== 'local' && settings.provider !== 'terminal' && (
               <>
                 <label className="field-label">
                   모델 서버 기본 주소
@@ -183,6 +198,30 @@ export function PreviewSettings() {
               </>
             )}
             <label className="field-label">
+              샌드박스 실행 방식
+              <NativeSelect
+                value={settings.sandbox ?? 'almostnode'}
+                disabled={busy}
+                onChange={(event) =>
+                  setSettings({
+                    ...settings,
+                    sandbox: event.target.value === 'wasm' ? 'wasm' : 'almostnode',
+                  })
+                }
+              >
+                <NativeSelectOption value="almostnode">
+                  almostnode · 교차 출처 iframe (기본값)
+                </NativeSelectOption>
+                <NativeSelectOption value="wasm">
+                  Linux WASM (Python·네이티브 도구)
+                </NativeSelectOption>
+              </NativeSelect>
+            </label>
+            <p>
+              almostnode는 별도 출처로 격리된 iframe에서 JavaScript와 가상 셸을 실행합니다. 지원하지
+              않는 명령은 오류를 반환하며 WASM으로 자동 전환하지 않습니다.
+            </p>
+            <label className="field-label">
               컨테이너에서 허용할 출처
               <Textarea
                 rows={4}
@@ -217,8 +256,8 @@ export function PreviewSettings() {
       <section aria-labelledby="preview-reset-title">
         <h2 id="preview-reset-title">프리뷰 초기화</h2>
         <p>
-          모든 탭의 실행과 저장 데이터를 삭제합니다. WASM 캐시도 삭제합니다. 다음 실행은 이미지를
-          다시 다운로드합니다.
+          현재 탭의 실행과 메모리 데이터를 삭제합니다. WASM 캐시도 삭제합니다. 다음 WASM 실행은
+          이미지를 다시 다운로드합니다.
         </p>
         <Button variant="destructive" disabled={busy} onClick={() => void reset()}>
           프리뷰 전체 초기화

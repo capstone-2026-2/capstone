@@ -7,5 +7,4 @@ dist/
 coverage/
 .cache/
 apps/web/public/preview-runtime/
-apps/web/public/preview-sw.js
 apps/web/out/

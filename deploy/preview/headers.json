@@ -8,8 +8,10 @@
     "X-Frame-Options": "SAMEORIGIN",
     "Cache-Control": "no-store"
   },
-  "/preview-sw.js": {
-    "Cache-Control": "no-store",
+  "/_next/static/media/*": {
     "Service-Worker-Allowed": "/"
+  },
+  "/_next/static/media/service-worker*": {
+    "Content-Type": "text/javascript; charset=utf-8"
   }
 }

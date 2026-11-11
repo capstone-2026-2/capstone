@@ -10,15 +10,18 @@ const require = createRequire(import.meta.url);
 const directory = fileURLToPath(new URL('../', import.meta.url));
 loadEnvConfig(directory, false);
 if (process.env.NEXT_PUBLIC_PREVIEW_MODE === 'true') {
-  const preparation = spawnSync(
-    process.execPath,
-    [
-      fileURLToPath(new URL('../../../packages/preview/scripts/prepare.mjs', import.meta.url)),
-      '--web',
-    ],
-    { stdio: 'inherit', cwd: directory },
-  );
-  if (preparation.status !== 0) process.exit(preparation.status ?? 1);
+  // WASM is optional; only validate its assets when they have been prepared.
+  if (existsSync(join(directory, 'public', 'preview-runtime', 'manifest.json'))) {
+    const preparation = spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('../../../packages/preview/scripts/prepare.mjs', import.meta.url)),
+        '--web',
+      ],
+      { stdio: 'inherit', cwd: directory },
+    );
+    if (preparation.status !== 0) process.exit(preparation.status ?? 1);
+  }
 }
 const result = spawnSync(process.execPath, [require.resolve('next/dist/bin/next'), 'build'], {
   cwd: directory,

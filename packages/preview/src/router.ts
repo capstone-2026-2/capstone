@@ -32,12 +32,19 @@ const p = t.procedure;
 const sid = z.object({ sessionId: z.uuid() });
 export const previewRouter = t.router({
   diagnostics: t.router({
-    containers: p.query(() => ({
-      runtime: 'wasm' as 'openshell' | 'wasm',
+    containers: p.query(async ({ ctx }) => ({
+      runtime: (await ctx.store.read()).settings.sandbox ?? 'almostnode',
       containers: containerDiagnostics(),
     })),
-    probe: p.mutation(async () => {
-      const vm = new PreviewContainer([], [], new AbortController().signal);
+    probe: p.mutation(async ({ ctx }) => {
+      const settings = (await ctx.store.read()).settings;
+      const vm = new PreviewContainer(
+        [],
+        settings.allowedOrigins,
+        new AbortController().signal,
+        'diagnostic',
+        settings.sandbox,
+      );
       try {
         const { output, isError } = await vm.execute('bash', {
           command: 'printf "workspace-runtime-ok\\n"',
@@ -49,7 +56,10 @@ export const previewRouter = t.router({
     }),
   }),
   configuration: p.query(async ({ ctx }) => ({
-    model: (await ctx.store.read()).settings.model || '프리뷰 · 모델 설정 필요',
+    model:
+      (await ctx.store.read()).settings.provider === 'terminal'
+        ? '프리뷰 · 터미널'
+        : (await ctx.store.read()).settings.model || '프리뷰 · 모델 설정 필요',
     uploadMaxBytes,
   })),
   skills: t.router({

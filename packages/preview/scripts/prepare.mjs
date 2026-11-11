@@ -53,16 +53,6 @@ for (const name of [
     .digest('hex');
 }
 await mkdir(output, { recursive: true });
-async function prepareWorker(version) {
-  await build({
-    entryPoints: [resolve(source, 'src/service-worker.ts')],
-    bundle: true,
-    platform: 'browser',
-    format: 'iife',
-    define: { __PREVIEW_ASSET_VERSION__: JSON.stringify(version) },
-    outfile: resolve(root, 'apps/web/public/preview-sw.js'),
-  });
-}
 if (mode === '--web') {
   const artifact = JSON.parse(await readFile(resolve(output, 'manifest.json'), 'utf8'));
   if (
@@ -95,7 +85,6 @@ if (mode === '--web') {
   ]) {
     if (!artifact.files[name]) throw new Error(`Required preview asset is missing: ${name}`);
   }
-  await prepareWorker(artifact.version);
   process.exit(0);
 }
 const ref = 'v0.8.5';
@@ -328,5 +317,4 @@ await writeFile(
     2,
   ),
 );
-await prepareWorker(assetVersion);
 console.log(`Preview assets ready: ${output}`);

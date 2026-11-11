@@ -1,4 +1,3 @@
-import { fileResponse } from './files.ts';
 import type { PreviewActor } from './types.ts';
 import { z } from 'zod';
 declare const __PREVIEW_ASSET_VERSION__: string;
@@ -13,7 +12,7 @@ interface FetchEvent extends WorkerEvent {
 }
 interface WorkerClient {
   id: string;
-  postMessage(data: unknown): void;
+  postMessage(data: unknown, transfer?: Transferable[]): void;
 }
 interface ContextEvent extends WorkerEvent {
   data: unknown;
@@ -88,6 +87,32 @@ async function context(clientId: string): Promise<PreviewActor> {
     contextPromises.delete(clientId);
   }
 }
+// The document owns the in-memory database. A Service Worker has a different
+// lifetime and must never create an independent database or persist user files.
+async function fileResponse(request: Request, clientId: string) {
+  await context(clientId);
+  const client = await worker.clients.get(clientId);
+  if (!client) throw new Error('작업 화면을 다시 여십시오.');
+  const body = request.method === 'GET' ? undefined : await request.arrayBuffer();
+  return new Promise<Response>((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => {
+      channel.port1.close();
+      reject(new Error('작업 화면이 파일 요청에 응답하지 않았습니다.'));
+    }, 30_000);
+    channel.port1.onmessage = ({ data }) => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(new Response(data.body, { status: data.status, headers: data.headers }));
+    };
+    const headers: [string, string][] = [];
+    request.headers.forEach((value, key) => headers.push([key, value]));
+    client.postMessage(
+      { type: 'preview-file-request', url: request.url, method: request.method, headers, body },
+      [channel.port2],
+    );
+  });
+}
 function track(promise: Promise<unknown>) {
   assetRequests.add(promise);
   void promise.finally(() => assetRequests.delete(promise));
@@ -152,13 +177,11 @@ worker.addEventListener('fetch', (event) => {
     /^\/api\/(sessions\/[^/]+\/files\/|library\/files\/)/.test(url.pathname)
   )
     event.respondWith(
-      context(event.clientId)
-        .then((actor) => fileResponse(event.request, actor))
-        .catch(() =>
-          Response.json(
-            { message: '프리뷰 사용자 문맥을 확인하지 못했습니다. 작업 화면을 다시 불러오십시오.' },
-            { status: 403 },
-          ),
+      fileResponse(event.request, event.clientId).catch(() =>
+        Response.json(
+          { message: '프리뷰 사용자 문맥을 확인하지 못했습니다. 작업 화면을 다시 불러오십시오.' },
+          { status: 403 },
         ),
+      ),
     );
 });

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { PreviewStore, defaultActor, initialState } from './store.ts';
 import type { ModelSettings, PreviewActor } from './types.ts';
 import { defaultLocalModel, localModels, type LocalModelName } from './local-models.ts';
+import { isPreviewWorker } from './worker-identity.ts';
 
 export type { ModelSettings, PreviewActor } from './types.ts';
 export type { LocalModelName } from './local-models.ts';
@@ -28,7 +29,8 @@ export async function loadSettings(actor: PreviewActor = defaultActor) {
 export async function saveSettings(value: ModelSettings, actor: PreviewActor = defaultActor) {
   const parsed = z
     .object({
-      provider: z.enum(['local', 'server']),
+      provider: z.enum(['local', 'server', 'terminal']),
+      sandbox: z.enum(['almostnode', 'wasm']).default('almostnode'),
       localModel: z
         .enum(Object.keys(localModels) as [LocalModelName, ...LocalModelName[]])
         .default(defaultLocalModel),
@@ -64,9 +66,9 @@ export async function resetPreview(actor: PreviewActor = defaultActor) {
   window.dispatchEvent(new CustomEvent('workspace-preview-reset'));
   await store.lock('reset', async () => {
     await store.change((state) => Object.assign(state, initialState()));
-    const registration = await navigator.serviceWorker.getRegistration('/preview-sw.js');
+    const registration = await navigator.serviceWorker.getRegistration('/');
     const worker = registration?.active;
-    if (worker?.scriptURL === new URL('/preview-sw.js', location.origin).href) {
+    if (worker && isPreviewWorker(worker.scriptURL, location.origin)) {
       await new Promise<void>((resolve, reject) => {
         const messages = new MessageChannel();
         const timer = setTimeout(() => {
@@ -91,7 +93,7 @@ export async function resetPreview(actor: PreviewActor = defaultActor) {
           .map((name) => caches.delete(name)),
       );
     }
-    if (registration?.active?.scriptURL === new URL('/preview-sw.js', location.origin).href)
+    if (registration && isPreviewWorker(registration.active?.scriptURL, location.origin))
       await registration.unregister();
   });
   channel.postMessage({ type: 'reload' });

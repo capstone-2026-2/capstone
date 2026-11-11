@@ -53,7 +53,12 @@ function ContainerPanel() {
     >
       <div className="mb-3 flex items-center justify-between gap-4">
         <h2 className="font-medium">
-          Workspace · {state?.runtime === 'wasm' ? '브라우저 WASM' : 'OpenShell'}
+          Workspace ·{' '}
+          {state?.runtime === 'almostnode'
+            ? 'almostnode iframe'
+            : state?.runtime === 'wasm'
+              ? '브라우저 WASM'
+              : 'OpenShell'}
         </h2>
         {previewMode && (
           <button
@@ -109,7 +114,11 @@ function ContainerPanel() {
                 </tr>
                 <tr>
                   <td className="border-b p-2" colSpan={4}>
-                    <details open={row.phase === 'loading' || row.phase === 'booting' || row.phase === 'error'}>
+                    <details
+                      open={
+                        row.phase === 'loading' || row.phase === 'booting' || row.phase === 'error'
+                      }
+                    >
                       <summary>콘솔 로그 · 최근 4096자</summary>
                       <pre
                         className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded border bg-muted p-2 font-mono text-xs"

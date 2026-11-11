@@ -4,6 +4,7 @@ import type { AppRouter } from '@workspace/api/router';
 import { observable } from '@trpc/server/observable';
 import { TRPCClientError, type TRPCLink } from '@trpc/client';
 import { loadPreview } from '@/lib/preview';
+import { isPreviewWorker } from '@workspace/preview/worker-identity';
 export const previewMode = process.env.NEXT_PUBLIC_PREVIEW_MODE === 'true';
 const previewLink: TRPCLink<AppRouter> =
   (runtime) =>
@@ -29,11 +30,10 @@ let previewTransport: Promise<TRPCLink<AppRouter>> | undefined;
 let normalReady: Promise<void> | undefined;
 async function prepareNormalMode() {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-  const registration = await navigator.serviceWorker.getRegistration('/preview-sw.js');
-  const script = new URL('/preview-sw.js', window.location.origin).href;
-  if (registration?.active?.scriptURL === script) {
+  const registration = await navigator.serviceWorker.getRegistration('/');
+  if (registration && isPreviewWorker(registration.active?.scriptURL, window.location.origin)) {
     await registration.unregister();
-    if (navigator.serviceWorker.controller?.scriptURL === script) {
+    if (isPreviewWorker(navigator.serviceWorker.controller?.scriptURL, window.location.origin)) {
       window.location.reload();
       await new Promise<void>(() => undefined);
     }

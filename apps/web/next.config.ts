@@ -1,6 +1,10 @@
 import type { NextConfig } from 'next';
 import { fileURLToPath } from 'node:url';
 const preview = process.env.NEXT_PUBLIC_PREVIEW_MODE === 'true';
+const previewFile = (path: string) =>
+  fileURLToPath(new URL(`../../packages/preview/${path}`, import.meta.url));
+const workerLoader = previewFile('loaders/worker-source.cjs');
+
 const config: NextConfig = {
   output: preview ? 'export' : 'standalone',
   images: { unoptimized: preview },
@@ -8,6 +12,44 @@ const config: NextConfig = {
   poweredByHeader: false,
   env: { NEXT_PUBLIC_PREVIEW_MODE: String(preview) },
   experimental: { proxyTimeout: 3_600_000 },
+  turbopack: {
+    rules: preview
+      ? {
+          'almostnode.ts': {
+            condition: {
+              path: /(?:^|\/)packages\/preview\/runtime\/almostnode\.ts$/,
+              query: '?worker-source',
+            },
+            loaders: [workerLoader],
+            as: '*.js',
+          },
+          'service-worker.ts': {
+            condition: {
+              path: /(?:^|\/)packages\/preview\/src\/service-worker\.ts$/,
+              query: '?url',
+            },
+            loaders: [{ loader: workerLoader, options: { output: 'asset' } }],
+            type: 'asset',
+          },
+        }
+      : {},
+  },
+  webpack(config) {
+    if (!preview) return config;
+    config.module.rules.push({
+      resource: previewFile('runtime/almostnode.ts'),
+      resourceQuery: /^\?worker-source$/,
+      use: [workerLoader],
+    });
+    config.module.rules.push({
+      resource: previewFile('src/service-worker.ts'),
+      resourceQuery: /^\?url$/,
+      type: 'asset/resource',
+      generator: { filename: 'static/media/[name].[contenthash].js' },
+      use: [{ loader: workerLoader, options: { output: 'asset' } }],
+    });
+    return config;
+  },
   async rewrites() {
     if (preview) return [];
     return [
@@ -36,6 +78,14 @@ const config: NextConfig = {
       },
       ...(preview
         ? [
+            {
+              source: '/_next/static/media/:path*',
+              headers: [{ key: 'Service-Worker-Allowed', value: '/' }],
+            },
+            {
+              source: '/_next/static/media/service-worker:asset(.*)',
+              headers: [{ key: 'Content-Type', value: 'text/javascript; charset=utf-8' }],
+            },
             {
               source: '/preview-runtime/:path*',
               headers: [

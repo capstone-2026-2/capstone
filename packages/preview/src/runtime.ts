@@ -6,6 +6,7 @@ import { PreviewContainer, type ContainerResult } from './container.ts';
 import { modelTurn } from './model.ts';
 import { localModelTurn } from './local-model.ts';
 import { defaultLocalModel } from './local-models.ts';
+import { terminalTurn } from './terminal.ts';
 import type { Inputs, Session, State, StoredFile, WireMessage } from './types.ts';
 
 const idleMs = 10 * 60 * 1000;
@@ -35,9 +36,14 @@ export class PreviewRuntime {
     held.vm.dispose();
   }
   /** Returns the chat container, or a new one when the saved work files or origins differ. */
-  private async container(id: string, allowedOrigins: string[], synced: boolean) {
+  private async container(
+    id: string,
+    allowedOrigins: string[],
+    synced: boolean,
+    sandbox: 'almostnode' | 'wasm' = 'almostnode',
+  ) {
     const files = session(await this.store.read(), id).files;
-    const origins = JSON.stringify(allowedOrigins);
+    const origins = JSON.stringify([sandbox, allowedOrigins]);
     const held = this.containers.get(id);
     if (held && held.work === workPrint(files) && held.origins === origins) {
       if (!synced) await held.vm.sync(files.filter((file) => !isWork(file)));
@@ -45,7 +51,7 @@ export class PreviewRuntime {
     }
     this.close(id);
     const next = {
-      vm: new PreviewContainer(files, allowedOrigins, new AbortController().signal, id),
+      vm: new PreviewContainer(files, allowedOrigins, new AbortController().signal, id, sandbox),
       work: workPrint(files),
       origins,
     };
@@ -308,7 +314,12 @@ export class PreviewRuntime {
         if (tool.status === 'running') {
           let result: ContainerResult;
           try {
-            const held = await this.container(id, settings.allowedOrigins, synced);
+            const held = await this.container(
+              id,
+              settings.allowedOrigins,
+              synced,
+              settings.sandbox,
+            );
             synced = true;
             result = await held.vm.execute(tool.name, tool.arguments);
           } catch (error) {
@@ -391,15 +402,20 @@ export class PreviewRuntime {
       for (let turn = 0; turn < 50; turn++) {
         const wire = session(await this.store.read(), id).wire;
         const turn =
-          settings.provider === 'local'
-            ? localModelTurn.bind(null, settings.localModel ?? defaultLocalModel)
-            : modelTurn.bind(null, settings);
+          settings.provider === 'terminal'
+            ? terminalTurn
+            : settings.provider === 'local'
+              ? localModelTurn.bind(null, settings.localModel ?? defaultLocalModel)
+              : modelTurn.bind(null, settings);
         const answer = await turn(
           [
             {
               role: 'system',
               content:
-                'You are a workspace assistant. Use /workspace/work for all writes. /workspace/common, /workspace/project and /workspace/skills are read-only references. Use tools to inspect and create files. Register final results with mark_final_result. Network access is restricted to user-approved HTTP/HTTPS origins and browser CORS. Never claim an execution succeeded without tool output.',
+                'You are a workspace assistant. Use /workspace/work for all writes. /workspace/common, /workspace/project and /workspace/skills are read-only references. Use tools to inspect and create files. Register final results with mark_final_result. Network access is restricted to user-approved HTTP/HTTPS origins and browser CORS. Never claim an execution succeeded without tool output. ' +
+                (settings.sandbox === 'wasm'
+                  ? 'The selected sandbox is Linux WASM.'
+                  : 'The selected sandbox is almostnode: JavaScript files through node and a virtual shell only. Do not use Python or native executables. If a command is unsupported, report the error or use supported JavaScript and file tools. Do not switch to or suggest selecting WASM.'),
             },
             ...wire,
           ],
