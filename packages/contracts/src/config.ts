@@ -7,6 +7,8 @@ const schema = z.object({
   PORT: integer(4000, 65535),
   HOST: z.string().default('0.0.0.0'),
   APP_ORIGIN: z.url().default('http://localhost:3000'),
+  BOOTSTRAP_ADMIN_EMAIL: z.string().default(''),
+  BOOTSTRAP_ADMIN_PASSWORD: z.string().default(''),
   DEFAULT_USER_ID: z.uuid().default('00000000-0000-4000-8000-000000000001'),
   DEFAULT_WORKSPACE_ID: z.uuid().default('00000000-0000-4000-8000-000000000002'),
   LLM_BASE_URL: z.url(),

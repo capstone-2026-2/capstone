@@ -259,6 +259,7 @@ export const previewRouter = t.router({
         id,
         name,
         status,
+        owned: true,
       })),
     ),
     create: p

@@ -99,7 +99,7 @@ export class Repository {
   async create(title: string, projectId: string | null = null) {
     if (projectId) {
       const project = await this.pool.query(
-        "SELECT id FROM app.projects WHERE id=$1 AND owner_id=$2 AND status='active' FOR SHARE",
+        "SELECT id FROM app.projects p WHERE id=$1 AND status='active' AND (owner_id=$2 OR EXISTS (SELECT 1 FROM app.project_members m WHERE m.project_id=p.id AND m.user_id=$2)) FOR SHARE",
         [projectId, this.ownerId],
       );
       if (!project.rowCount)

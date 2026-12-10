@@ -19,7 +19,7 @@ import type { OpenShell, SandboxSession } from '@workspace/sandbox';
 export class LibraryService {
   readonly database: LibraryRepository;
   private client: S3Client;
-  private line: Promise<unknown> = Promise.resolve();
+  private static line: Promise<unknown> = Promise.resolve();
   constructor(
     repository: Repository,
     private sandbox: OpenShell,
@@ -37,8 +37,8 @@ export class LibraryService {
     });
   }
   exclusive<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.line.catch(() => undefined).then(work);
-    this.line = result;
+    const result = LibraryService.line.catch(() => undefined).then(work);
+    LibraryService.line = result;
     return result;
   }
   async initialize() {
@@ -116,6 +116,7 @@ export class LibraryService {
   }
   save(projectId: string | null, name: string, data: Buffer, replace: boolean) {
     return this.exclusive(async () => {
+      if (projectId) await this.database.ownedProject(projectId);
       name = libraryFilename.parse(name);
       if (data.length > this.config.UPLOAD_MAX_BYTES)
         throw new AppError(413, 'file_too_large', '파일 크기 제한을 초과했습니다.');
@@ -187,7 +188,7 @@ export class LibraryService {
     });
   }
   async close() {
-    await this.line.catch(() => undefined);
+    await LibraryService.line.catch(() => undefined);
     this.client.destroy();
   }
 }

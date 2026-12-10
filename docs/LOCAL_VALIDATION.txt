@@ -1,0 +1,21 @@
+Local validation (no package installation / no Docker)
+v22.16.0
+Version 5.8.3
+(node:1112) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+PASS: auth token, password, cookie, and throttle (4 groups)
+test_no_overwrite_unless_explicit (__main__.FileTests.test_no_overwrite_unless_explicit) ... ok
+test_path_traversal (__main__.FileTests.test_path_traversal) ... ok
+test_regular_file_and_size (__main__.FileTests.test_regular_file_and_size) ... ok
+test_symlink_rejected (__main__.FileTests.test_symlink_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.004s
+
+OK
+117 TypeScript/TSX files; 0 transpilation errors (syntax only).
+MJS syntax OK
+compose.yaml YAML parsed
+compose.dev.yaml YAML parsed
+deploy/openshell/policy.yaml YAML parsed
+.github/workflows/verify.yml YAML parsed

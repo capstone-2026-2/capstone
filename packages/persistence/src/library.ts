@@ -22,7 +22,7 @@ export class LibraryRepository {
         name: string;
         status: string;
         revision: string;
-      }>('SELECT id,name,status,revision::text FROM app.projects WHERE id=$1 AND owner_id=$2', [
+      }>(`SELECT id,name,status,revision::text FROM app.projects p WHERE id=$1 AND (owner_id=$2 OR EXISTS (SELECT 1 FROM app.project_members m WHERE m.project_id=p.id AND m.user_id=$2))`, [
         id,
         this.repository.ownerId,
       ])
@@ -31,10 +31,16 @@ export class LibraryRepository {
       throw new AppError(404, 'project_not_found', '프로젝트를 찾을 수 없거나 삭제 중입니다.');
     return row;
   }
+  async ownedProject(id: string, includeDeleting = false) {
+    const row = await this.project(id, includeDeleting);
+    if (!(await this.repository.pool.query('SELECT 1 FROM app.projects WHERE id=$1 AND owner_id=$2',[id,this.repository.ownerId])).rowCount)
+      throw new AppError(403,'project_read_only','공유 프로젝트는 소유자만 수정할 수 있습니다.');
+    return row;
+  }
   async projects() {
     return (
-      await this.repository.pool.query<{ id: string; name: string; status: string }>(
-        'SELECT id,name,status FROM app.projects WHERE owner_id=$1 ORDER BY created_at',
+      await this.repository.pool.query<{ id: string; name: string; status: string; owned: boolean }>(
+        `SELECT id,name,status,owner_id=$1 AS owned FROM app.projects p WHERE owner_id=$1 OR EXISTS (SELECT 1 FROM app.project_members m WHERE m.project_id=p.id AND m.user_id=$1) ORDER BY created_at`,
         [this.repository.ownerId],
       )
     ).rows;
@@ -48,7 +54,7 @@ export class LibraryRepository {
     return this.project(id);
   }
   async renameProject(id: string, name: string) {
-    await this.project(id);
+    await this.ownedProject(id);
     await this.repository.pool.query('UPDATE app.projects SET name=$2 WHERE id=$1', [id, name]);
     return this.project(id);
   }
@@ -57,7 +63,7 @@ export class LibraryRepository {
     return (
       await this.repository.pool.query<LibraryFile>(
         `SELECT ${fileColumns}
-       FROM app.library_files WHERE owner_id=$1 AND project_id IS NOT DISTINCT FROM $2::uuid ORDER BY name`,
+       FROM app.library_files WHERE project_id IS NOT DISTINCT FROM $2::uuid AND (owner_id=$1 OR ($2::uuid IS NOT NULL AND EXISTS (SELECT 1 FROM app.project_members m WHERE m.project_id=$2 AND m.user_id=$1))) ORDER BY name`,
         [this.repository.ownerId, projectId],
       )
     ).rows;
@@ -65,7 +71,7 @@ export class LibraryRepository {
   async file(id: string) {
     const row = (
       await this.repository.pool.query<LibraryFile>(
-        `SELECT ${fileColumns} FROM app.library_files WHERE id=$1 AND owner_id=$2`,
+        `SELECT ${fileColumns} FROM app.library_files WHERE id=$1 AND (owner_id=$2 OR EXISTS (SELECT 1 FROM app.project_members m WHERE m.project_id=library_files.project_id AND m.user_id=$2))`,
         [id, this.repository.ownerId],
       )
     ).rows[0];
@@ -91,6 +97,7 @@ export class LibraryRepository {
     ]);
   }
   async save(projectId: string | null, name: string, key: string, size: number, replace: boolean) {
+    if (projectId) await this.ownedProject(projectId);
     const client = await this.repository.pool.connect();
     try {
       await client.query('BEGIN');
@@ -125,6 +132,7 @@ export class LibraryRepository {
   }
   async deleteFile(id: string) {
     const file = await this.file(id);
+    if (file.projectId) await this.ownedProject(file.projectId);
     const client = await this.repository.pool.connect();
     try {
       await client.query('BEGIN');
@@ -175,11 +183,13 @@ export class LibraryRepository {
     );
   }
   async markDeleting(id: string) {
-    await this.project(id, true);
+    await this.ownedProject(id, true);
+    if ((await this.repository.pool.query('SELECT 1 FROM app.sessions WHERE project_id=$1 AND owner_id<>$2 LIMIT 1',[id,this.repository.ownerId])).rowCount)
+      throw new AppError(409,'project_has_member_sessions','공유 멤버가 작업을 삭제하거나 이동한 뒤 프로젝트를 삭제하십시오.');
     await this.repository.pool.query("UPDATE app.projects SET status='deleting' WHERE id=$1", [id]);
   }
   async finishDeleting(id: string) {
-    await this.project(id, true);
+    await this.ownedProject(id, true);
     const client = await this.repository.pool.connect();
     try {
       await client.query('BEGIN');

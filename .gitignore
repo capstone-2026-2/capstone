@@ -8,3 +8,8 @@ coverage/
 .cache/
 apps/web/public/preview-runtime/
 apps/web/out/
+
+__pycache__/
+*-results.json
+evaluation-*.json
+recovery-fixture.json

@@ -145,3 +145,29 @@
     font-size: 12px;
   }
 }
+
+/* Authenticated server workspace; browser preview retains its original layout. */
+.account-screen { min-height: 100dvh; display:grid; place-items:center; padding:24px; }
+.account-card { width:min(100%,420px); background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:32px; box-shadow:0 12px 40px #15293b10; }
+.account-card h1 { font-size:24px; font-weight:600; margin:12px 0 6px; }
+.account-card > p { color:var(--muted-foreground); margin-bottom:24px; }
+.account-card > small { color:var(--brand); font-weight:600; letter-spacing:1px; }
+.team-form,.team-panel { display:flex; flex-direction:column; gap:12px; }
+.team-form label,.team-panel label { display:grid; gap:6px; }
+.team-workspace { height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
+.team-workspace > .workspace { flex:1; height:auto; min-height:0; }
+.account-bar { min-height:44px; flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 12px; background:var(--surface); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.account-bar > div,.team-inline,.team-invite { display:flex; align-items:center; gap:8px; }
+.team-inline input,.team-invite label { flex:1; min-width:0; }
+.team-dialog { max-height:90dvh; overflow:auto; }
+.team-panel h3 { font-weight:600; }
+.team-panel select { border:1px solid var(--input); border-radius:6px; padding:8px; background:var(--surface); }
+.team-list { display:grid; gap:5px; }
+.team-list li { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+.team-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:8px; }
+.team-metrics > div { display:grid; padding:10px; background:var(--raised); border-radius:6px; }
+.team-metrics strong { font-size:22px; }
+.team-audit { max-height:300px; overflow:auto; }
+.team-audit table { border-collapse:collapse; width:100%; font-size:12px; }
+.team-audit td,.team-audit th { text-align:left; padding:7px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+.team-error { color:var(--negative); }
