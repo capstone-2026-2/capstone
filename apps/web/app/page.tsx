@@ -1,4 +1,4 @@
-import { Workspace } from '@/components/workspace/index';
+import { TeamWorkspace } from '@/components/team-workspace';
 export default function Home() {
-  return <Workspace />;
+  return <TeamWorkspace />;
 }

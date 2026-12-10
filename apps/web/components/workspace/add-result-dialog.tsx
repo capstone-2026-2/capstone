@@ -24,7 +24,7 @@ export function AddResultDialog({
   close: () => void;
 }) {
   const { confirm, confirmation } = useConfirmation();
-  const [target, setTarget] = useState(projectId ?? '');
+  const [target, setTarget] = useState(projects.some(project=>project.id===projectId && project.owned) ? (projectId ?? '') : '');
   const [name, setName] = useState(path.split('/').at(-1) ?? '');
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -93,7 +93,7 @@ export function AddResultDialog({
             >
               <option value="">공용 — 내 모든 작업</option>
               {projects
-                .filter((project) => project.status === 'active')
+                .filter((project) => project.status === 'active' && project.owned)
                 .map((project) => (
                   <option key={project.id} value={project.id}>
                     {project.name}

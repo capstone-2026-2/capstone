@@ -14,7 +14,11 @@
     "db:migrate": "tsx packages/persistence/src/migrate.ts",
     "build": "pnpm --filter @workspace/web build",
     "preview:convert": "node packages/preview/scripts/prepare.mjs --convert",
-    "start:api": "tsx apps/api/src/main.ts"
+    "start:api": "tsx apps/api/src/main.ts",
+    "test:local": "node --experimental-strip-types scripts/auth-selftest.mjs && python3 scripts/test_workspace_files.py",
+    "test:integration": "node --env-file=.env scripts/integration.mjs",
+    "evaluate": "node --env-file=.env scripts/evaluate.mjs",
+    "test:syntax": "node scripts/syntax-check.cjs"
   },
   "devDependencies": {
     "@earendil-works/chord": "1.5.0",

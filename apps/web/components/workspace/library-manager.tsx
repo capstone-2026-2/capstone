@@ -62,7 +62,7 @@ export function ProjectNavigation({
             onClick={() => onScope(project.id)}
           >
             <Folder size={14} />
-            <span>{project.name}</span>
+            <span>{project.name}{!project.owned && " · 공유"}</span>
             {project.status === 'deleting' && <small>삭제 대기</small>}
           </Button>
         ))}
@@ -104,6 +104,7 @@ export function LibraryManager({
     (session) => session.projectId === projectId || (!projectId && !session.projectId),
   );
   const project = projects.find((project) => project.id === projectId);
+  const readOnly = project?.owned === false;
   const refresh = useCallback(async () => {
     const current = ++ticket.current;
     setLoading(true);
@@ -242,7 +243,7 @@ export function LibraryManager({
             </p>
           ) : (
             <>
-              <form onSubmit={save} className="library-upload">
+              {readOnly ? <p>공유받은 자료는 읽기 전용입니다. 원본은 프로젝트 소유자만 수정할 수 있습니다.</p> : <form onSubmit={save} className="library-upload">
                 <div className="upload-picker">
                   <div>
                     <h2>자료 추가</h2>
@@ -316,7 +317,7 @@ export function LibraryManager({
                     </Button>
                   </>
                 )}
-              </form>
+              </form>}
               <div className="library-list-heading">
                 <h3>
                   저장한 자료 <span>{files.length}</span>
@@ -355,7 +356,7 @@ export function LibraryManager({
                         variant="ghost"
                         size="icon"
                         aria-label={`${file.name} 삭제`}
-                        disabled={busy}
+                        disabled={busy || readOnly}
                         onClick={() => void deleteFile(file)}
                       >
                         <Trash2 size={14} />
@@ -366,7 +367,7 @@ export function LibraryManager({
               )}
             </>
           )}
-          {project && (
+          {project && !readOnly && (
             <section className="project-settings" aria-label="프로젝트 관리">
               <h3>프로젝트 관리</h3>
               {project.status !== 'deleting' && (

@@ -9,3 +9,8 @@
 apps/web/public/preview-runtime
 apps/web/public/preview-sw.js
 apps/web/out
+
+**/__pycache__
+**/*-results.json
+evaluation-*.json
+recovery-fixture.json

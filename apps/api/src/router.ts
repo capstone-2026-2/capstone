@@ -20,9 +20,12 @@ export interface ApiContext {
   runtime: AgentRuntime;
   config: Config;
   skills?: SkillRepository;
+  audit?: (action: string, outcome: 'ok'|'denied'|'error', resource?: string) => Promise<void>;
+  authorized?: () => Promise<boolean>;
 }
 const t = initTRPC.context<ApiContext>().create();
 const errorCodes: Record<number, ConstructorParameters<typeof TRPCError>[0]['code']> = {
+  401: 'UNAUTHORIZED',
   400: 'BAD_REQUEST',
   403: 'FORBIDDEN',
   404: 'NOT_FOUND',
@@ -30,8 +33,16 @@ const errorCodes: Record<number, ConstructorParameters<typeof TRPCError>[0]['cod
   413: 'PAYLOAD_TOO_LARGE',
   503: 'SERVICE_UNAVAILABLE',
 };
-const procedure = t.procedure.use(async ({ next }) => {
+const procedure = t.procedure.use(async ({ next,ctx,path,type,getRawInput }) => {
+  if (ctx.authorized && !(await ctx.authorized())) throw new TRPCError({code:'UNAUTHORIZED'});
+  const raw = await getRawInput();
+  const resource = z.object({sessionId:z.uuid().optional(),projectId:z.uuid().nullish(),fileId:z.uuid().optional(),id:z.uuid().optional()}).safeParse(raw);
+  const data = resource.success ? resource.data : undefined;
   const result = await next();
+  if (type === 'mutation' || !result.ok) {
+    const outcome = result.ok ? 'ok' : result.error.cause instanceof AppError ? (result.error.cause.status >= 500 ? 'error' : 'denied') : result.error.code === 'INTERNAL_SERVER_ERROR' ? 'error' : 'denied';
+    await ctx.audit?.(path,outcome,data?.sessionId ?? data?.projectId ?? data?.fileId ?? data?.id);
+  }
   if (!result.ok && result.error.cause instanceof AppError) {
     const cause = result.error.cause;
     const code = errorCodes[cause.status] ?? 'INTERNAL_SERVER_ERROR';
@@ -171,6 +182,7 @@ export const appRouter = t.router({
       .subscription(async function* ({ ctx, input, signal }) {
         let cursor = eventCursor(input.lastEventId ?? input.after);
         while (!signal?.aborted) {
+          if (ctx.authorized && !(await ctx.authorized())) return;
           try {
             if ((await ctx.runtime.repository.owned(input.sessionId)).status === 'deleting') return;
           } catch (error) {
