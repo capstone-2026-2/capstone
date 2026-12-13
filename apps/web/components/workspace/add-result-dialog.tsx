@@ -24,7 +24,9 @@ export function AddResultDialog({
   close: () => void;
 }) {
   const { confirm, confirmation } = useConfirmation();
-  const [target, setTarget] = useState(projects.some(project=>project.id===projectId && project.owned) ? (projectId ?? '') : '');
+  const [target, setTarget] = useState(
+    projects.some((project) => project.id === projectId && project.owned) ? (projectId ?? '') : '',
+  );
   const [name, setName] = useState(path.split('/').at(-1) ?? '');
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);

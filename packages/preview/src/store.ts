@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import type { PreviewActor, Session, State } from './types.ts';
+import type { PreviewActor, PreviewUser, Session, State } from './types.ts';
 import { z } from 'zod';
 import { defaultLocalModel } from './local-models.ts';
 import { IDBFactory } from 'fake-indexeddb';
@@ -21,6 +21,23 @@ export const emptySettings = () => ({
   apiKey: '',
   allowedOrigins: ['https://registry.npmjs.org'],
 });
+/** Seed administrator for the in-browser team demo. Test value only. */
+export const previewAdmin = Object.freeze({
+  email: 'admin@example.com',
+  password: 'preview-admin-2026',
+});
+function seedAdmin(): PreviewUser {
+  return {
+    id: defaultActor.userId,
+    email: previewAdmin.email,
+    name: '관리자',
+    role: 'admin',
+    disabled: false,
+    salt: 'preview-seed',
+    passwordHash: '03c2fed3c430022cbf4e0a43b2ad69b91229e83601e40ec212814004f8d8522c',
+    createdAt: new Date().toISOString(),
+  };
+}
 export function initialState(): State {
   return {
     generation: crypto.randomUUID(),
@@ -30,7 +47,36 @@ export function initialState(): State {
     library: {},
     skills: {},
     registrations: {},
+    team: {
+      users: { [defaultActor.userId]: seedAdmin() },
+      invitations: {},
+      members: {},
+      audit: [],
+      current: null,
+    },
   };
+}
+/** Returns the signed-in, active user. */
+export function currentUser(state: State): PreviewUser {
+  const user = state.team.current ? state.team.users[state.team.current] : undefined;
+  if (!user || user.disabled) fail('로그인이 필요합니다.', 'UNAUTHORIZED');
+  return user;
+}
+export function audit(
+  state: State,
+  actorId: string | null,
+  action: string,
+  outcome: 'ok' | 'denied' | 'error',
+  resource?: string | null,
+) {
+  state.team.audit.push({
+    id: String(state.team.audit.length + 1),
+    actorId,
+    action,
+    outcome,
+    resource: resource ?? null,
+    createdAt: new Date().toISOString(),
+  });
 }
 export function fail(
   message: string,

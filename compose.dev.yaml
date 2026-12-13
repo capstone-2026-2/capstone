@@ -30,11 +30,10 @@ services:
     image: ai-workspace-web:dev
     build:
       target: development
-    command: [pnpm, --filter, '@workspace/web', dev, --webpack, --hostname, 0.0.0.0]
+    command: [pnpm, --filter, '@workspace/web', dev, --hostname, 0.0.0.0]
     environment:
       NODE_ENV: development
       API_INTERNAL_URL: http://api:4000
-      WATCHPACK_POLLING: '1000'
     volumes:
       - ./apps/web/app:/app/apps/web/app:ro
       - ./apps/web/components:/app/apps/web/components:ro

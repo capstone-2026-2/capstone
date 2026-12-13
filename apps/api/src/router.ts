@@ -15,13 +15,19 @@ import type { AgentRuntime } from '@workspace/runtime';
 import type { Config } from '@workspace/contracts/config';
 import { skillBundle } from '@workspace/contracts/skills';
 import type { SkillRepository } from '@workspace/persistence/skills';
+import type { Actor, AuditOutcome } from '@workspace/persistence/accounts';
+import type { Accounts } from './accounts.js';
+import type { RuntimeManager } from './runtime-manager.js';
 
 export interface ApiContext {
   runtime: AgentRuntime;
   config: Config;
   skills?: SkillRepository;
-  audit?: (action: string, outcome: 'ok'|'denied'|'error', resource?: string) => Promise<void>;
-  authorized?: () => Promise<boolean>;
+  actor: Actor;
+  accounts: Accounts;
+  runtimes: RuntimeManager;
+  audit: (action: string, outcome: AuditOutcome, resource?: string) => Promise<void>;
+  authorized: () => Promise<boolean>;
 }
 const t = initTRPC.context<ApiContext>().create();
 const errorCodes: Record<number, ConstructorParameters<typeof TRPCError>[0]['code']> = {
@@ -33,15 +39,24 @@ const errorCodes: Record<number, ConstructorParameters<typeof TRPCError>[0]['cod
   413: 'PAYLOAD_TOO_LARGE',
   503: 'SERVICE_UNAVAILABLE',
 };
-const procedure = t.procedure.use(async ({ next,ctx,path,type,getRawInput }) => {
-  if (ctx.authorized && !(await ctx.authorized())) throw new TRPCError({code:'UNAUTHORIZED'});
-  const raw = await getRawInput();
-  const resource = z.object({sessionId:z.uuid().optional(),projectId:z.uuid().nullish(),fileId:z.uuid().optional(),id:z.uuid().optional()}).safeParse(raw);
-  const data = resource.success ? resource.data : undefined;
+const auditResource = z.object({
+  sessionId: z.uuid().optional(),
+  projectId: z.uuid().nullish(),
+  fileId: z.uuid().optional(),
+  userId: z.uuid().optional(),
+});
+function auditOutcome(error: TRPCError): AuditOutcome {
+  if (error.cause instanceof AppError) return error.cause.status >= 500 ? 'error' : 'denied';
+  return error.code === 'INTERNAL_SERVER_ERROR' ? 'error' : 'denied';
+}
+const procedure = t.procedure.use(async ({ next, ctx, path, type, getRawInput }) => {
   const result = await next();
   if (type === 'mutation' || !result.ok) {
-    const outcome = result.ok ? 'ok' : result.error.cause instanceof AppError ? (result.error.cause.status >= 500 ? 'error' : 'denied') : result.error.code === 'INTERNAL_SERVER_ERROR' ? 'error' : 'denied';
-    await ctx.audit?.(path,outcome,data?.sessionId ?? data?.projectId ?? data?.fileId ?? data?.id);
+    const input = auditResource.safeParse(await getRawInput());
+    const resource = input.success
+      ? (input.data.sessionId ?? input.data.projectId ?? input.data.fileId ?? input.data.userId)
+      : undefined;
+    await ctx.audit(path, result.ok ? 'ok' : auditOutcome(result.error), resource ?? undefined);
   }
   if (!result.ok && result.error.cause instanceof AppError) {
     const cause = result.error.cause;
@@ -56,6 +71,15 @@ const procedure = t.procedure.use(async ({ next,ctx,path,type,getRawInput }) => 
     });
   return result;
 });
+const adminProcedure = procedure.use(({ ctx, next }) => {
+  if (ctx.actor.role !== 'admin')
+    throw new AppError(403, 'admin_required', '관리자 권한이 필요합니다.');
+  return next();
+});
+const email = z
+  .email()
+  .max(254)
+  .transform((value) => value.toLowerCase());
 const sessionInput = z.object({ sessionId: z.uuid() });
 const ownedProcedure = procedure.input(sessionInput).use(async ({ ctx, input, next, type }) => {
   if (type === 'subscription') {
@@ -182,7 +206,7 @@ export const appRouter = t.router({
       .subscription(async function* ({ ctx, input, signal }) {
         let cursor = eventCursor(input.lastEventId ?? input.after);
         while (!signal?.aborted) {
-          if (ctx.authorized && !(await ctx.authorized())) return;
+          if (!(await ctx.authorized())) return;
           try {
             if ((await ctx.runtime.repository.owned(input.sessionId)).status === 'deleting') return;
           } catch (error) {
@@ -223,6 +247,52 @@ export const appRouter = t.router({
       await ctx.runtime.deleteProject(input.projectId);
       return { ok: true as const };
     }),
+    members: procedure
+      .input(z.object({ projectId: z.uuid() }))
+      .query(({ ctx, input }) =>
+        ctx.runtime.library.exclusive(() => ctx.runtime.library.database.members(input.projectId)),
+      ),
+    addMember: procedure
+      .input(z.object({ projectId: z.uuid(), email }))
+      .mutation(async ({ ctx, input }) => {
+        await ctx.runtime.library.exclusive(() =>
+          ctx.runtime.library.database.addMember(input.projectId, input.email),
+        );
+        return { ok: true as const };
+      }),
+    removeMember: procedure
+      .input(z.object({ projectId: z.uuid(), userId: z.uuid() }))
+      .mutation(async ({ ctx, input }) => {
+        await ctx.runtime.library.exclusive(() =>
+          ctx.runtime.library.database.removeMember(input.projectId, input.userId),
+        );
+        return { ok: true as const };
+      }),
+  }),
+  admin: t.router({
+    users: adminProcedure.query(({ ctx }) => ctx.accounts.database.users()),
+    invite: adminProcedure.input(z.object({ email })).mutation(async ({ ctx, input }) => ({
+      token: await ctx.accounts.invite(ctx.actor, input.email),
+      expiresInHours: 24,
+    })),
+    setDisabled: adminProcedure
+      .input(z.object({ userId: z.uuid(), disabled: z.boolean() }))
+      .mutation(async ({ ctx, input }) => {
+        await ctx.accounts.database.setDisabled(input.userId, input.disabled);
+        if (input.disabled) await ctx.runtimes.stop(input.userId);
+        return { ok: true as const };
+      }),
+    audit: adminProcedure
+      .input(
+        z.object({
+          before: z
+            .string()
+            .regex(/^[1-9][0-9]{0,18}$/)
+            .optional(),
+        }),
+      )
+      .query(({ ctx, input }) => ctx.accounts.database.auditLog(input.before)),
+    metrics: adminProcedure.query(({ ctx }) => ctx.accounts.database.metrics()),
   }),
   library: t.router({
     list: procedure

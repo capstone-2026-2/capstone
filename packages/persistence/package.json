@@ -6,6 +6,7 @@
   "exports": {
     "./skills": "./src/skills.ts",
     "./library": "./src/library.ts",
+    "./accounts": "./src/accounts.ts",
     "./db": "./src/db.ts",
     "./schema": "./src/schema.ts",
     "./repository": "./src/repository.ts",

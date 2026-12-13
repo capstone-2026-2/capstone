@@ -4,6 +4,7 @@ import { eq, desc } from 'drizzle-orm';
 import type pg from 'pg';
 import type { Database } from './db.js';
 import { sessions, users } from './schema.js';
+import { writeAudit, type AuditOutcome } from './accounts.js';
 import type {
   QueueItem,
   SessionStatus,
@@ -57,6 +58,9 @@ export class Repository {
       .insert(users)
       .values({ id: this.ownerId, name: '개인 워크스페이스' })
       .onConflictDoNothing();
+  }
+  audit(action: string, outcome: AuditOutcome, resource?: string) {
+    return writeAudit(this.pool, this.ownerId, action, outcome, resource);
   }
   async recoverInterrupted() {
     const client = await this.pool.connect();

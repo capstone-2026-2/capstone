@@ -22,10 +22,10 @@ export class LibraryRepository {
         name: string;
         status: string;
         revision: string;
-      }>(`SELECT id,name,status,revision::text FROM app.projects p WHERE id=$1 AND (owner_id=$2 OR EXISTS (SELECT 1 FROM app.project_members m WHERE m.project_id=p.id AND m.user_id=$2))`, [
-        id,
-        this.repository.ownerId,
-      ])
+      }>(
+        `SELECT id,name,status,revision::text FROM app.projects p WHERE id=$1 AND (owner_id=$2 OR EXISTS (SELECT 1 FROM app.project_members m WHERE m.project_id=p.id AND m.user_id=$2))`,
+        [id, this.repository.ownerId],
+      )
     ).rows[0];
     if (!row || (!includeDeleting && row.status !== 'active'))
       throw new AppError(404, 'project_not_found', '프로젝트를 찾을 수 없거나 삭제 중입니다.');
@@ -33,13 +33,67 @@ export class LibraryRepository {
   }
   async ownedProject(id: string, includeDeleting = false) {
     const row = await this.project(id, includeDeleting);
-    if (!(await this.repository.pool.query('SELECT 1 FROM app.projects WHERE id=$1 AND owner_id=$2',[id,this.repository.ownerId])).rowCount)
-      throw new AppError(403,'project_read_only','공유 프로젝트는 소유자만 수정할 수 있습니다.');
+    if (
+      !(
+        await this.repository.pool.query('SELECT 1 FROM app.projects WHERE id=$1 AND owner_id=$2', [
+          id,
+          this.repository.ownerId,
+        ])
+      ).rowCount
+    )
+      throw new AppError(403, 'project_read_only', '공유 프로젝트는 소유자만 수정할 수 있습니다.');
     return row;
+  }
+  async members(projectId: string) {
+    await this.ownedProject(projectId);
+    return (
+      await this.repository.pool.query<{ id: string; name: string; email: string }>(
+        `SELECT u.id,u.name,u.email FROM app.project_members m JOIN app.users u ON u.id=m.user_id
+        WHERE m.project_id=$1 ORDER BY u.name`,
+        [projectId],
+      )
+    ).rows;
+  }
+  async addMember(projectId: string, email: string) {
+    await this.ownedProject(projectId);
+    const member = (
+      await this.repository.pool.query<{ id: string }>(
+        'SELECT id FROM app.users WHERE email=$1 AND NOT disabled',
+        [email],
+      )
+    ).rows[0];
+    if (!member || member.id === this.repository.ownerId)
+      throw new AppError(400, 'invalid_member', '등록된 다른 사용자의 이메일을 입력하십시오.');
+    await this.repository.pool.query(
+      'INSERT INTO app.project_members(project_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING',
+      [projectId, member.id],
+    );
+  }
+  async removeMember(projectId: string, userId: string) {
+    await this.ownedProject(projectId);
+    const sessions = await this.repository.pool.query(
+      'SELECT 1 FROM app.sessions WHERE project_id=$1 AND owner_id=$2 LIMIT 1',
+      [projectId, userId],
+    );
+    if (sessions.rowCount)
+      throw new AppError(
+        409,
+        'member_has_sessions',
+        '멤버가 해당 프로젝트의 작업을 삭제하거나 이동한 후 공유를 해제하십시오.',
+      );
+    await this.repository.pool.query(
+      'DELETE FROM app.project_members WHERE project_id=$1 AND user_id=$2',
+      [projectId, userId],
+    );
   }
   async projects() {
     return (
-      await this.repository.pool.query<{ id: string; name: string; status: string; owned: boolean }>(
+      await this.repository.pool.query<{
+        id: string;
+        name: string;
+        status: string;
+        owned: boolean;
+      }>(
         `SELECT id,name,status,owner_id=$1 AS owned FROM app.projects p WHERE owner_id=$1 OR EXISTS (SELECT 1 FROM app.project_members m WHERE m.project_id=p.id AND m.user_id=$1) ORDER BY created_at`,
         [this.repository.ownerId],
       )
@@ -184,8 +238,19 @@ export class LibraryRepository {
   }
   async markDeleting(id: string) {
     await this.ownedProject(id, true);
-    if ((await this.repository.pool.query('SELECT 1 FROM app.sessions WHERE project_id=$1 AND owner_id<>$2 LIMIT 1',[id,this.repository.ownerId])).rowCount)
-      throw new AppError(409,'project_has_member_sessions','공유 멤버가 작업을 삭제하거나 이동한 뒤 프로젝트를 삭제하십시오.');
+    if (
+      (
+        await this.repository.pool.query(
+          'SELECT 1 FROM app.sessions WHERE project_id=$1 AND owner_id<>$2 LIMIT 1',
+          [id, this.repository.ownerId],
+        )
+      ).rowCount
+    )
+      throw new AppError(
+        409,
+        'project_has_member_sessions',
+        '공유 멤버가 작업을 삭제하거나 이동한 뒤 프로젝트를 삭제하십시오.',
+      );
     await this.repository.pool.query("UPDATE app.projects SET status='deleting' WHERE id=$1", [id]);
   }
   async finishDeleting(id: string) {

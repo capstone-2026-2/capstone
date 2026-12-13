@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import { libraryFilename } from '@workspace/contracts';
-import { emit, pathInWorkspace, saveLibrary, uploadMaxBytes } from './data.ts';
-import { PreviewStore, fail, session } from './store.ts';
+import {
+  emit,
+  ownedSession,
+  pathInWorkspace,
+  saveLibrary,
+  uploadMaxBytes,
+  usableProject,
+} from './data.ts';
+import { PreviewStore, currentUser, fail } from './store.ts';
 import type { PreviewActor } from './types.ts';
 
 const stores = new Map<string, PreviewStore>();
@@ -16,6 +23,7 @@ const mime: Record<string, string> = {
   md: 'text/plain; charset=utf-8',
   json: 'application/json',
   csv: 'text/csv; charset=utf-8',
+  svg: 'image/svg+xml',
 };
 export async function fileResponse(request: Request, actor: PreviewActor): Promise<Response> {
   try {
@@ -26,6 +34,7 @@ export async function fileResponse(request: Request, actor: PreviewActor): Promi
       stores.set(key, store);
     }
     const generation = (await store.read()).generation;
+    const userId = currentUser(await store.read()).id;
     const url = new URL(request.url);
     const sessionMatch = /^\/api\/sessions\/([^/]+)\/files\/(content|upload)$/.exec(url.pathname);
     const libraryMatch = /^\/api\/library\/files\/([^/]+)\/content$/.exec(url.pathname);
@@ -44,10 +53,17 @@ export async function fileResponse(request: Request, actor: PreviewActor): Promi
       await store.change((state) => {
         if (upload) {
           const projectId = z.uuid().nullable().parse(url.searchParams.get('projectId'));
-          saveLibrary(state, projectId, name, bytes, url.searchParams.get('replace') === '1');
+          saveLibrary(
+            state,
+            userId,
+            projectId,
+            name,
+            bytes,
+            url.searchParams.get('replace') === '1',
+          );
         } else {
           const id = z.uuid().parse(sessionMatch![1]);
-          const row = session(state, id);
+          const row = ownedSession(state, id, userId);
           if (
             !['idle', 'paused', 'error'].includes(row.summary.status) ||
             row.requests.some((r) => r.status === 'running')
@@ -73,13 +89,16 @@ export async function fileResponse(request: Request, actor: PreviewActor): Promi
       const file =
         state.library[z.uuid().parse(libraryMatch[1])] ??
         fail('자료 파일을 찾을 수 없습니다.', 'NOT_FOUND');
+      if (file.projectId) usableProject(state, file.projectId, userId);
+      else if (file.ownerId !== userId) fail('자료 파일을 찾을 수 없습니다.', 'NOT_FOUND');
       data = file.data;
       name = file.name;
     } else {
       const path = pathInWorkspace(url.searchParams.get('path') ?? '.');
       const file =
-        session(state, z.uuid().parse(sessionMatch![1])).files.find((file) => file.path === path) ??
-        fail('파일을 찾을 수 없습니다.', 'NOT_FOUND');
+        ownedSession(state, z.uuid().parse(sessionMatch![1]), userId).files.find(
+          (file) => file.path === path,
+        ) ?? fail('파일을 찾을 수 없습니다.', 'NOT_FOUND');
       data = file.data;
       name = path.split('/').at(-1)!;
     }
@@ -98,11 +117,15 @@ export async function fileResponse(request: Request, actor: PreviewActor): Promi
     const status =
       code === 'NOT_FOUND'
         ? 404
-        : code === 'CONFLICT'
-          ? 409
-          : code === 'PAYLOAD_TOO_LARGE'
-            ? 413
-            : 400;
+        : code === 'UNAUTHORIZED'
+          ? 401
+          : code === 'FORBIDDEN'
+            ? 403
+            : code === 'CONFLICT'
+              ? 409
+              : code === 'PAYLOAD_TOO_LARGE'
+                ? 413
+                : 400;
     return Response.json(
       { message: error instanceof Error ? error.message : '파일 작업에 실패했습니다.' },
       { status },

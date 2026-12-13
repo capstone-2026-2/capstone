@@ -16,15 +16,26 @@ import { LibraryRepository } from '@workspace/persistence/library';
 import type { Repository } from '@workspace/persistence/repository';
 import type { OpenShell, SandboxSession } from '@workspace/sandbox';
 
+export class LibraryLock {
+  private line: Promise<unknown> = Promise.resolve();
+  run<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.line.catch(() => undefined).then(work);
+    this.line = result;
+    return result;
+  }
+  settled() {
+    return this.line.catch(() => undefined);
+  }
+}
 export class LibraryService {
   readonly database: LibraryRepository;
   private client: S3Client;
-  private static line: Promise<unknown> = Promise.resolve();
   constructor(
     repository: Repository,
     private sandbox: OpenShell,
     private config: Config,
     private errors: ErrorReporter,
+    private lock = new LibraryLock(),
   ) {
     this.database = new LibraryRepository(repository);
     this.client = new S3Client({
@@ -37,9 +48,7 @@ export class LibraryService {
     });
   }
   exclusive<T>(work: () => Promise<T>): Promise<T> {
-    const result = LibraryService.line.catch(() => undefined).then(work);
-    LibraryService.line = result;
-    return result;
+    return this.lock.run(work);
   }
   async initialize() {
     if (!this.config.S3_ACCESS_KEY || !this.config.S3_SECRET_KEY)
@@ -188,7 +197,7 @@ export class LibraryService {
     });
   }
   async close() {
-    await LibraryService.line.catch(() => undefined);
+    await this.lock.settled();
     this.client.destroy();
   }
 }

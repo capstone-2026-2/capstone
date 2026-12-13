@@ -1,9 +1,10 @@
 import 'dotenv/config';
 import { parseConfig } from '@workspace/contracts/config';
 import { connectDatabase } from '@workspace/persistence/db';
+import { AccountRepository } from '@workspace/persistence/accounts';
+import { ErrorReporter } from '@workspace/contracts/errors';
 import { Accounts } from './accounts.js';
 import { RuntimeManager } from './runtime-manager.js';
-import { ErrorReporter } from '@workspace/contracts/errors';
 import { createServer } from './server.js';
 
 const config = parseConfig(process.env);
@@ -18,7 +19,7 @@ if (!lock.rows[0]?.locked) {
   await database.storagePool.end();
   throw new Error('Only one workspace runtime may run at a time');
 }
-const accounts = new Accounts(database, config);
+const accounts = new Accounts(new AccountRepository(database.pool), config);
 const runtimes = new RuntimeManager(database, config);
 const server = createServer(runtimes, accounts, config);
 const errors = new ErrorReporter(() => server.log);
@@ -34,9 +35,7 @@ function shutdown(): Promise<void> {
         owner.release(true);
         await Promise.all([
           database.pool.end().catch(errors.handle({ event: 'database_close_failed' })),
-          database.storagePool
-            .end()
-            .catch(errors.handle({ event: 'storage_close_failed' })),
+          database.storagePool.end().catch(errors.handle({ event: 'storage_close_failed' })),
         ]);
       }
     }
@@ -78,7 +77,7 @@ process.once('SIGINT', () => {
 });
 try {
   await accounts.initialize();
-  await runtimes.initialize();
+  await runtimes.initialize(accounts.database);
   await server.listen({ host: config.HOST, port: config.PORT });
 } catch (error) {
   errors.report(error, { event: 'startup_failed' });

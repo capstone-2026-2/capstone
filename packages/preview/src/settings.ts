@@ -29,7 +29,7 @@ export async function loadSettings(actor: PreviewActor = defaultActor) {
 export async function saveSettings(value: ModelSettings, actor: PreviewActor = defaultActor) {
   const parsed = z
     .object({
-      provider: z.enum(['local', 'server', 'terminal']),
+      provider: z.enum(['local', 'server', 'terminal', 'demo']),
       sandbox: z.enum(['almostnode', 'wasm']).default('almostnode'),
       localModel: z
         .enum(Object.keys(localModels) as [LocalModelName, ...LocalModelName[]])

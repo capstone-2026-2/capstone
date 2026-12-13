@@ -15,21 +15,23 @@ export async function verifyPassword(password: string, encoded: string) {
 }
 export const cookieName = 'workspace_session';
 export function readCookie(header?: string) {
-  const matches = (header ?? '').split(';').map((part) => part.trim()).filter((part) => part.startsWith(`${cookieName}=`));
+  const matches = (header ?? '')
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part.startsWith(`${cookieName}=`));
   const value = matches.length === 1 ? matches[0]?.slice(cookieName.length + 1) : undefined;
   return value && /^[A-Za-z0-9_-]{43}$/.test(value) ? value : undefined;
 }
 export function sessionCookie(value: string, secure: boolean, maxAge = 43200) {
   return `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
-// Bounded process-wide throttle; intentionally does not trust forwarded IP headers.
 export class LoginThrottle {
   private attempts = new Map<string, { count: number; until: number }>();
   allow(key: string, now = Date.now()) {
     for (const [id, record] of this.attempts) if (record.until <= now) this.attempts.delete(id);
     const old = this.attempts.get(key);
     if (old) return ++old.count <= 10;
-    if (this.attempts.size >= 10000) return false;
+    if (this.attempts.size >= 10000) this.attempts.delete(this.attempts.keys().next().value!);
     this.attempts.set(key, { count: 1, until: now + 60000 });
     return true;
   }

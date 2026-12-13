@@ -5,11 +5,11 @@ import { z } from 'zod';
 import { extname, posix } from 'node:path';
 import type { Config } from '@workspace/contracts/config';
 import type { RuntimeManager } from './runtime-manager.js';
-import type { Accounts, Actor } from './accounts.js';
-import { teamRoutes } from './team-routes.js';
+import type { Accounts } from './accounts.js';
+import type { Actor, AuditOutcome } from '@workspace/persistence/accounts';
+import { authRoutes } from './auth-routes.js';
 import { readCookie } from './auth-crypto.js';
-import { ErrorReporter } from '@workspace/contracts/errors';
-import { AppError } from '@workspace/contracts/errors';
+import { AppError, ErrorReporter } from '@workspace/contracts/errors';
 import { libraryFilename } from '@workspace/contracts';
 import { appRouter, type AppRouter } from './router.js';
 import { errorSerializer } from './logging.js';
@@ -47,12 +47,13 @@ export function createServer(runtimes: RuntimeManager, accounts: Accounts, confi
   runtimes.logger = server.log;
   const errors = new ErrorReporter(() => server.log);
   const actors = new WeakMap<FastifyRequest, Actor>();
-  const publicPaths = new Set(['/healthz','/readyz','/api/auth/login','/api/auth/accept']);
-  async function runtimeFor(request: FastifyRequest) {
+  const publicPaths = new Set(['/healthz', '/readyz', '/api/auth/login', '/api/auth/accept']);
+  function actorFor(request: FastifyRequest) {
     const actor = actors.get(request);
-    if (!actor) throw new AppError(401,'unauthorized','로그인이 필요합니다.');
-    return runtimes.get(actor.id);
+    if (!actor) throw new AppError(401, 'unauthorized', '로그인이 필요합니다.');
+    return actor;
   }
+  const runtimeFor = (request: FastifyRequest) => runtimes.get(actorFor(request).id);
   server.addHook('onRequest', async (request, reply) => {
     if (request.headers.origin && request.headers.origin !== new URL(config.APP_ORIGIN).origin) {
       server.log.warn({ event: 'origin_denied', requestId: request.id }, 'Request origin denied');
@@ -71,22 +72,42 @@ export function createServer(runtimes: RuntimeManager, accounts: Accounts, confi
     }
     reply.header('X-Content-Type-Options', 'nosniff').header('Cache-Control', 'no-store');
     const path = request.url.split('?')[0] ?? '';
-    if (['POST','PUT','PATCH','DELETE'].includes(request.method) && request.headers.origin !== new URL(config.APP_ORIGIN).origin)
-      return reply.code(403).send({code:'origin_required',message:'같은 출처의 요청만 허용합니다.'});
-    if (!publicPaths.has(path)) {
-      const actor = await accounts.actor(readCookie(request.headers.cookie));
-      if (!actor) return reply.code(401).send({code:'unauthorized',message:'로그인이 필요합니다.'});
-      actors.set(request,actor);
-    }
+    if (
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) &&
+      request.headers.origin !== new URL(config.APP_ORIGIN).origin
+    )
+      return reply
+        .code(403)
+        .send({ code: 'origin_required', message: '같은 출처의 요청만 허용합니다.' });
+    if (publicPaths.has(path)) return;
+    const actor = await accounts.actor(readCookie(request.headers.cookie));
+    if (!actor)
+      return reply.code(401).send({ code: 'unauthorized', message: '로그인이 필요합니다.' });
+    actors.set(request, actor);
   });
-  server.addHook('onResponse', async (request,reply) => {
+  const audit = (
+    actorId: string | null,
+    action: string,
+    outcome: AuditOutcome,
+    resource?: string,
+  ) =>
+    accounts.database
+      .audit(actorId, action, outcome, resource)
+      .catch(errors.handle({ event: 'audit_write_failed' }));
+  server.addHook('onResponse', async (request, reply) => {
     const route = request.routeOptions.url ?? 'unknown';
-    if (route.startsWith('/api/trpc') && reply.statusCode < 400) return;
-    if (!route.startsWith('/api/') || (request.method === 'GET' && reply.statusCode < 400)) return;
+    if (route.startsWith('/api/trpc') || !route.startsWith('/api/')) return;
+    if (route === '/api/auth/me') return;
+    if (reply.statusCode < 400 && ['/api/auth/login', '/api/auth/accept'].includes(route)) return;
+    if (request.method === 'GET' && reply.statusCode < 400) return;
     const outcome = reply.statusCode < 400 ? 'ok' : reply.statusCode < 500 ? 'denied' : 'error';
     const target = paramsSchema.safeParse(request.params);
-    await accounts.audit(actors.get(request)?.id ?? null, `${request.method} ${route}`, outcome, target.success ? target.data.id : undefined)
-      .catch(errors.handle({event:'audit_write_failed'}));
+    await audit(
+      actors.get(request)?.id ?? null,
+      `${request.method} ${route}`,
+      outcome,
+      target.success ? target.data.id : undefined,
+    );
   });
   server.setErrorHandler<FastifyError>((error, request, reply) => {
     const session = paramsSchema.safeParse(request.params);
@@ -118,7 +139,7 @@ export function createServer(runtimes: RuntimeManager, accounts: Accounts, confi
       message: '서버 작업에 실패했습니다. 연결 설정을 확인하십시오.',
     });
   });
-  teamRoutes(server,accounts,runtimes,config,actors);
+  authRoutes(server, accounts, config, actorFor);
   server.register(multipart, {
     limits: { fileSize: config.UPLOAD_MAX_BYTES, files: 1, fields: 0, parts: 1 },
   });
@@ -126,10 +147,20 @@ export function createServer(runtimes: RuntimeManager, accounts: Accounts, confi
     prefix: '/api/trpc',
     trpcOptions: {
       router: appRouter,
-      createContext: async ({req}) => ({ runtime: await runtimeFor(req), config,
-        audit: (action: string, outcome: 'ok'|'denied'|'error', resource?: string) => accounts.audit(actors.get(req)?.id ?? null, action, outcome, resource).catch(errors.handle({event:'audit_write_failed'})),
-        authorized: async () => (await accounts.actor(readCookie(req.headers.cookie)))?.id === actors.get(req)?.id,
-      }),
+      createContext: async ({ req }) => {
+        const actor = actorFor(req);
+        return {
+          runtime: await runtimes.get(actor.id),
+          config,
+          actor,
+          accounts,
+          runtimes,
+          audit: (action: string, outcome: AuditOutcome, resource?: string) =>
+            audit(actor.id, action, outcome, resource),
+          authorized: async () =>
+            (await accounts.actor(readCookie(req.headers.cookie)))?.id === actor.id,
+        };
+      },
       onError: ({ error, path, input, req }) => {
         const sessionId =
           input &&
@@ -158,7 +189,7 @@ export function createServer(runtimes: RuntimeManager, accounts: Accounts, confi
   server.register(fastifyTRPCPlugin, trpcOptions);
   server.get('/healthz', async () => ({ status: 'ok' }));
   server.get('/readyz', async () => {
-    await accounts.pool.query('SELECT 1');
+    await accounts.database.pool.query('SELECT 1');
     return { status: 'ready' };
   });
   server.post('/api/library/files/upload', async (request, reply) => {
