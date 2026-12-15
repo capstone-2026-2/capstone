@@ -3,6 +3,7 @@ import type { Config } from '@workspace/contracts/config';
 export function errorSerializer(config: Config) {
   const secrets = [
     config.DATABASE_URL,
+    config.BOOTSTRAP_ADMIN_PASSWORD,
     config.LLM_API_KEY,
     config.S3_ACCESS_KEY,
     config.S3_SECRET_KEY,

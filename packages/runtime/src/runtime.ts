@@ -21,7 +21,7 @@ import { PostgresStorage } from '@workspace/persistence/pi-storage';
 import { OpenShell, type SandboxSession } from '@workspace/sandbox';
 import { configuredModels } from './models.js';
 import { persistedProjection, projectEntries } from './projection.js';
-import { LibraryService } from './library.js';
+import { LibraryLock, LibraryService } from './library.js';
 import { artifactTool } from './artifacts.js';
 import { SkillRepository } from '@workspace/persistence/skills';
 import { prepareSkills, registerSkillTool, skillPrompt } from './skills.js';
@@ -41,6 +41,11 @@ const context = BACKGROUND_CONTEXT;
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const workspaceInstructions =
   'Complete the requested task to the end. Tools run in an isolated Linux sandbox. /workspace/common holds the personal shared library files and /workspace/project holds the current project library files. Both library folders are read-only. Copy a file to /workspace/work before modifying it. Save final results in /workspace/work/results and temporary files in /workspace/work/tmp. For every finished result file, mark its path and title with the mark_final_result tool. The user chooses whether to add a file to the shared or project library. Because a task can be moved to another project, work from the current library folders on every request. Do not change system packages; use a Python virtual environment or project dependencies. Outbound network access is limited to an allowlist. Do not request or print secrets. Explain the result file paths and what you did in Korean.';
+
+export class RuntimeGroup {
+  readonly runtimes = new Set<AgentRuntime>();
+  readonly libraryLock = new LibraryLock();
+}
 
 export class AgentRuntime {
   logger: { error(fields: Record<string, unknown>, message: string): void } = console;
@@ -62,8 +67,10 @@ export class AgentRuntime {
     public repository: Repository,
     public sandbox: OpenShell,
     private config: Config,
+    private group = new RuntimeGroup(),
   ) {
-    this.library = new LibraryService(repository, sandbox, config, this.errors);
+    group.runtimes.add(this);
+    this.library = new LibraryService(repository, sandbox, config, this.errors, group.libraryLock);
     this.skills = new SkillRepository(repository.pool, {
       userId: repository.ownerId,
       workspaceId: config.DEFAULT_WORKSPACE_ID,
@@ -76,7 +83,7 @@ export class AgentRuntime {
     await this.library.initialize();
     await this.repository.recoverInterrupted();
     for (const project of await this.library.database.projects()) {
-      if (project.status === 'deleting') {
+      if (project.owned && project.status === 'deleting') {
         try {
           await this.deleteProject(project.id);
         } catch (error) {
@@ -317,6 +324,7 @@ export class AgentRuntime {
           ON CONFLICT(session_id,call_id) DO UPDATE SET status='running',result=NULL,output=''`,
             [session.id, api.callId, api.taskId, tool.name, JSON.stringify(args)],
           );
+          await this.auditTool('tool.started', session.id, 'ok');
           await this.repository.event(session.id, 'tool.started', {
             callId: api.callId,
             name: tool.name,
@@ -508,6 +516,11 @@ export class AgentRuntime {
       throw error;
     }
   }
+  private async auditTool(action: string, id: string, outcome: 'ok' | 'error') {
+    await this.repository
+      .audit(action, outcome, id)
+      .catch(this.errors.handle({ event: 'audit_write_failed', sessionId: id }));
+  }
   private async finishTool(id: string, callId: string, result: ToolExecutionResult) {
     const output = (result.output ?? [])
       .filter((block) => block.type === 'text')
@@ -518,6 +531,7 @@ export class AgentRuntime {
       `UPDATE app.tools SET status='completed',result=$3::jsonb,output=$4 WHERE session_id=$1 AND call_id=$2`,
       [id, callId, JSON.stringify(result), output],
     );
+    await this.auditTool('tool.completed', id, result.isError ? 'error' : 'ok');
     await this.repository.event(id, 'tool.completed', { callId });
     await this.repository.event(id, 'files.changed', {});
   }
@@ -541,7 +555,9 @@ export class AgentRuntime {
       this.processing.has(id)
     )
       return;
-    if (this.processing.size >= this.config.MAX_CONCURRENT_SESSIONS) {
+    let running = 0;
+    for (const runtime of this.group.runtimes) running += runtime.processing.size;
+    if (running >= this.config.MAX_CONCURRENT_SESSIONS) {
       this.pendingSessions.add(id);
       return;
     }
@@ -562,8 +578,10 @@ export class AgentRuntime {
       )
       .finally(() => {
         this.processing.delete(id);
-        const next = this.pendingSessions.values().next().value;
-        if (next) this.kick(next);
+        for (const runtime of this.group.runtimes) {
+          const next = runtime.pendingSessions.values().next().value;
+          if (next) runtime.kick(next);
+        }
         if (!this.stopping && !this.deleting.has(id))
           void this.repository
             .owned(id)
@@ -821,6 +839,7 @@ export class AgentRuntime {
     );
     await drain(this.closing.values());
     await drain([...this.sessionOperations.values()].flatMap((operations) => [...operations]));
+    this.group.runtimes.delete(this);
     await this.library.close();
     this.sandbox.close();
     if (failures.length) throw new AggregateError(failures, 'Runtime cleanup failed');

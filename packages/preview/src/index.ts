@@ -7,6 +7,10 @@ import type { PreviewActor } from './types.ts';
 import type { TRPCLink } from '@trpc/client';
 import { fileResponse } from './files.ts';
 import serviceWorkerUrl from './service-worker.ts?url';
+import { previewAuth as accounts } from './auth.ts';
+
+export type { PreviewAccount } from './auth.ts';
+export { previewAdmin } from './store.ts';
 
 const fileContexts = new Map<string, Promise<void>>();
 let boundActor: string | undefined;
@@ -90,11 +94,20 @@ export function createPreviewClient(
 ): TRPCClient<AppRouter> {
   return createTRPCClient<typeof previewRouter>({ links: [createPreviewLink(actor)] });
 }
+let shared: { store: PreviewStore; runtime: PreviewRuntime } | undefined;
+/** One in-memory store acts as the server for every preview account in this tab. */
+function sharedContext(actor: Readonly<PreviewActor>) {
+  if (!shared || shared.store.actor.userId !== actor.userId) {
+    const store = new PreviewStore(actor);
+    shared = { store, runtime: new PreviewRuntime(store) };
+  }
+  return shared;
+}
+export const previewAuth = () => accounts(sharedContext(defaultActor).store);
 export function createPreviewLink(
   actor: Readonly<PreviewActor> = defaultActor,
 ): TRPCLink<typeof previewRouter> {
-  const store = new PreviewStore(actor);
-  const runtime = new PreviewRuntime(store);
+  const { store, runtime } = sharedContext(actor);
   return localLink({
     router: previewRouter,
     createContext: async () => {

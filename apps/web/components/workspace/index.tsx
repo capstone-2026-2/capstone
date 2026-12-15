@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
   Check,
@@ -56,7 +56,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ProjectNavigation, LibraryManager } from '@/components/workspace/library-manager';
 import { WorkspaceSettings } from '@/components/workspace/settings';
 
-export function Workspace() {
+export function Workspace({
+  onProjectChange,
+}: { onProjectChange?: (projectId: string | null) => void } = {}) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [filesOpen, setFilesOpen] = useState(true);
@@ -95,6 +97,13 @@ export function Workspace() {
     running,
     interruptedTool,
   } = workspace;
+
+  const activeProject = current
+    ? (current.projectId ?? null)
+    : ['all', 'general'].includes(projectScope)
+      ? null
+      : projectScope;
+  useEffect(() => onProjectChange?.(activeProject), [activeProject, onProjectChange]);
 
   function openProject(scope: string) {
     openHome();

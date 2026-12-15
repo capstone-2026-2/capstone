@@ -62,7 +62,10 @@ export function ProjectNavigation({
             onClick={() => onScope(project.id)}
           >
             <Folder size={14} />
-            <span>{project.name}</span>
+            <span>
+              {project.name}
+              {!project.owned && ' · 공유'}
+            </span>
             {project.status === 'deleting' && <small>삭제 대기</small>}
           </Button>
         ))}
@@ -104,6 +107,7 @@ export function LibraryManager({
     (session) => session.projectId === projectId || (!projectId && !session.projectId),
   );
   const project = projects.find((project) => project.id === projectId);
+  const readOnly = project?.owned === false;
   const refresh = useCallback(async () => {
     const current = ++ticket.current;
     setLoading(true);
@@ -242,81 +246,87 @@ export function LibraryManager({
             </p>
           ) : (
             <>
-              <form onSubmit={save} className="library-upload">
-                <div className="upload-picker">
-                  <div>
-                    <h2>자료 추가</h2>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => fileInput.current?.click()}
-                  >
-                    <Upload size={16} />
-                    파일 선택
-                  </Button>
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    hidden
-                    aria-label="업로드할 파일"
-                    disabled={busy}
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      setUpload(file);
-                      setName(file?.name ?? '');
-                      setReplace(false);
-                    }}
-                  />
-                </div>
-                {upload && (
-                  <>
-                    <Attachment size="sm">
-                      <FileText size={16} />
-                      <AttachmentContent>
-                        <AttachmentTitle>{upload.name}</AttachmentTitle>
-                        <AttachmentDescription>{formatFileSize(upload.size)}</AttachmentDescription>
-                      </AttachmentContent>
-                      <AttachmentActions>
-                        <AttachmentAction
-                          disabled={busy}
-                          aria-label="선택한 파일 제거"
-                          onClick={() => {
-                            setUpload(undefined);
-                            setName('');
-                            if (fileInput.current) fileInput.current.value = '';
-                          }}
-                        >
-                          <X size={14} />
-                        </AttachmentAction>
-                      </AttachmentActions>
-                    </Attachment>
-                    <label className="field-label">
-                      저장할 이름
-                      <Input
-                        value={name}
-                        maxLength={255}
-                        required
-                        disabled={busy}
-                        onChange={(event) => setName(event.target.value)}
-                      />
-                    </label>
-                    <label className="checkbox-label">
-                      <Checkbox
-                        checked={replace}
-                        disabled={busy}
-                        onCheckedChange={(checked) => setReplace(checked === true)}
-                      />
-                      같은 이름의 파일 교체 · 이전 버전 삭제
-                    </label>
-                    <Button disabled={busy || !name.trim()}>
-                      <Upload size={14} />
-                      {busy ? '저장 중' : '자료에 추가'}
+              {readOnly ? (
+                <p>공유받은 자료는 읽기 전용입니다. 원본은 프로젝트 소유자만 수정할 수 있습니다.</p>
+              ) : (
+                <form onSubmit={save} className="library-upload">
+                  <div className="upload-picker">
+                    <div>
+                      <h2>자료 추가</h2>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => fileInput.current?.click()}
+                    >
+                      <Upload size={16} />
+                      파일 선택
                     </Button>
-                  </>
-                )}
-              </form>
+                    <input
+                      ref={fileInput}
+                      type="file"
+                      hidden
+                      aria-label="업로드할 파일"
+                      disabled={busy}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        setUpload(file);
+                        setName(file?.name ?? '');
+                        setReplace(false);
+                      }}
+                    />
+                  </div>
+                  {upload && (
+                    <>
+                      <Attachment size="sm">
+                        <FileText size={16} />
+                        <AttachmentContent>
+                          <AttachmentTitle>{upload.name}</AttachmentTitle>
+                          <AttachmentDescription>
+                            {formatFileSize(upload.size)}
+                          </AttachmentDescription>
+                        </AttachmentContent>
+                        <AttachmentActions>
+                          <AttachmentAction
+                            disabled={busy}
+                            aria-label="선택한 파일 제거"
+                            onClick={() => {
+                              setUpload(undefined);
+                              setName('');
+                              if (fileInput.current) fileInput.current.value = '';
+                            }}
+                          >
+                            <X size={14} />
+                          </AttachmentAction>
+                        </AttachmentActions>
+                      </Attachment>
+                      <label className="field-label">
+                        저장할 이름
+                        <Input
+                          value={name}
+                          maxLength={255}
+                          required
+                          disabled={busy}
+                          onChange={(event) => setName(event.target.value)}
+                        />
+                      </label>
+                      <label className="checkbox-label">
+                        <Checkbox
+                          checked={replace}
+                          disabled={busy}
+                          onCheckedChange={(checked) => setReplace(checked === true)}
+                        />
+                        같은 이름의 파일 교체 · 이전 버전 삭제
+                      </label>
+                      <Button disabled={busy || !name.trim()}>
+                        <Upload size={14} />
+                        {busy ? '저장 중' : '자료에 추가'}
+                      </Button>
+                    </>
+                  )}
+                </form>
+              )}
               <div className="library-list-heading">
                 <h3>
                   저장한 자료 <span>{files.length}</span>
@@ -355,7 +365,7 @@ export function LibraryManager({
                         variant="ghost"
                         size="icon"
                         aria-label={`${file.name} 삭제`}
-                        disabled={busy}
+                        disabled={busy || readOnly}
                         onClick={() => void deleteFile(file)}
                       >
                         <Trash2 size={14} />
@@ -366,7 +376,7 @@ export function LibraryManager({
               )}
             </>
           )}
-          {project && (
+          {project && !readOnly && (
             <section className="project-settings" aria-label="프로젝트 관리">
               <h3>프로젝트 관리</h3>
               {project.status !== 'deleting' && (

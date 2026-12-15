@@ -16,15 +16,26 @@ import { LibraryRepository } from '@workspace/persistence/library';
 import type { Repository } from '@workspace/persistence/repository';
 import type { OpenShell, SandboxSession } from '@workspace/sandbox';
 
+export class LibraryLock {
+  private line: Promise<unknown> = Promise.resolve();
+  run<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.line.catch(() => undefined).then(work);
+    this.line = result;
+    return result;
+  }
+  settled() {
+    return this.line.catch(() => undefined);
+  }
+}
 export class LibraryService {
   readonly database: LibraryRepository;
   private client: S3Client;
-  private line: Promise<unknown> = Promise.resolve();
   constructor(
     repository: Repository,
     private sandbox: OpenShell,
     private config: Config,
     private errors: ErrorReporter,
+    private lock = new LibraryLock(),
   ) {
     this.database = new LibraryRepository(repository);
     this.client = new S3Client({
@@ -37,9 +48,7 @@ export class LibraryService {
     });
   }
   exclusive<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.line.catch(() => undefined).then(work);
-    this.line = result;
-    return result;
+    return this.lock.run(work);
   }
   async initialize() {
     if (!this.config.S3_ACCESS_KEY || !this.config.S3_SECRET_KEY)
@@ -116,6 +125,7 @@ export class LibraryService {
   }
   save(projectId: string | null, name: string, data: Buffer, replace: boolean) {
     return this.exclusive(async () => {
+      if (projectId) await this.database.ownedProject(projectId);
       name = libraryFilename.parse(name);
       if (data.length > this.config.UPLOAD_MAX_BYTES)
         throw new AppError(413, 'file_too_large', '파일 크기 제한을 초과했습니다.');
@@ -187,7 +197,7 @@ export class LibraryService {
     });
   }
   async close() {
-    await this.line.catch(() => undefined);
+    await this.lock.settled();
     this.client.destroy();
   }
 }

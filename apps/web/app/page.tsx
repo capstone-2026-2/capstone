@@ -1,4 +1,10 @@
-import { Workspace } from '@/components/workspace/index';
+import { TeamWorkspace } from '@/components/team-workspace';
+import { DemoTour } from '@/components/demo-tour';
 export default function Home() {
-  return <Workspace />;
+  return (
+    <>
+      <TeamWorkspace />
+      {process.env.NEXT_PUBLIC_PREVIEW_MODE === 'true' && <DemoTour />}
+    </>
+  );
 }

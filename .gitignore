@@ -8,3 +8,4 @@ coverage/
 .cache/
 apps/web/public/preview-runtime/
 apps/web/out/
+recovery-fixture.json

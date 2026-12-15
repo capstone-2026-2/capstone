@@ -20,6 +20,10 @@ export const agent = pgSchema('agent');
 export const users = app.table('users', {
   id: uuid().primaryKey(),
   name: text().notNull(),
+  email: text().unique(),
+  passwordHash: text('password_hash'),
+  role: text().notNull().default('member').$type<'admin' | 'member'>(),
+  disabled: boolean().notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   libraryRevision: bigint('library_revision', { mode: 'bigint' }).notNull().default(0n),
 });

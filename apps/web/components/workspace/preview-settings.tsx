@@ -123,15 +123,18 @@ export function PreviewSettings() {
                     provider:
                       event.target.value === 'terminal'
                         ? 'terminal'
-                        : event.target.value === 'local'
-                          ? 'local'
-                          : 'server',
+                        : event.target.value === 'demo'
+                          ? 'demo'
+                          : event.target.value === 'local'
+                            ? 'local'
+                            : 'server',
                   })
                 }
               >
                 <NativeSelectOption value="local">로컬 모델 (WebGPU)</NativeSelectOption>
                 <NativeSelectOption value="server">모델 서버</NativeSelectOption>
                 <NativeSelectOption value="terminal">터미널 (모델 없이 테스트)</NativeSelectOption>
+                <NativeSelectOption value="demo">예시 모델 (시연용)</NativeSelectOption>
               </NativeSelect>
             </label>
             {settings.provider === 'local' && (
@@ -160,7 +163,13 @@ export function PreviewSettings() {
                 서버 호출이 없습니다.
               </p>
             )}
-            {settings.provider !== 'local' && settings.provider !== 'terminal' && (
+            {settings.provider === 'demo' && (
+              <p>
+                월별 매출 차트 요청과 원본 파일 삭제 요청만 처리합니다. 실제 도구를 실행해 CSV를
+                읽고 차트를 저장합니다. 모델 다운로드와 모델 서버 호출이 없습니다.
+              </p>
+            )}
+            {(settings.provider ?? 'server') === 'server' && (
               <>
                 <label className="field-label">
                   모델 서버 기본 주소

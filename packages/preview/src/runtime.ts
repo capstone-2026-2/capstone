@@ -7,6 +7,7 @@ import { modelTurn } from './model.ts';
 import { localModelTurn } from './local-model.ts';
 import { defaultLocalModel } from './local-models.ts';
 import { terminalTurn } from './terminal.ts';
+import { demoTurn } from './demo.ts';
 import type { Inputs, Session, State, StoredFile, WireMessage } from './types.ts';
 
 const idleMs = 10 * 60 * 1000;
@@ -189,6 +190,13 @@ export class PreviewRuntime {
       );
     });
   }
+  /** Stops every running request of a disabled user. */
+  async stopUser(userId: string) {
+    const ids = Object.values((await this.store.read()).sessions)
+      .filter((row) => row.ownerId === userId && this.running.has(row.summary.id))
+      .map((row) => row.summary.id);
+    for (const id of ids) await this.stop(id);
+  }
   async remove(id: string) {
     this.listen();
     await this.store.change((state) => {
@@ -261,7 +269,11 @@ export class PreviewRuntime {
           row.wire.push({ role: 'user', content: request.text });
           row.files = row.files.filter((file) => file.path.startsWith('/workspace/work/'));
           for (const file of Object.values(state.library))
-            if (!file.projectId || file.projectId === row.summary.projectId)
+            if (
+              file.projectId
+                ? file.projectId === row.summary.projectId
+                : file.ownerId === row.ownerId
+            )
               row.files.push({
                 path: `/workspace/${file.projectId ? 'project' : 'common'}/${file.name}`,
                 data: file.data,
@@ -362,7 +374,7 @@ export class PreviewRuntime {
               const key = `${id}:${tool.callId}`;
               const registered =
                 state.registrations[key] ??
-                saveSkill(state, this.store.actor.userId, {
+                saveSkill(state, row.ownerId, {
                   files: result.files
                     .filter((file) => file.path.startsWith(`${directory}/`))
                     .map((file) => ({
@@ -404,9 +416,11 @@ export class PreviewRuntime {
         const turn =
           settings.provider === 'terminal'
             ? terminalTurn
-            : settings.provider === 'local'
-              ? localModelTurn.bind(null, settings.localModel ?? defaultLocalModel)
-              : modelTurn.bind(null, settings);
+            : settings.provider === 'demo'
+              ? demoTurn
+              : settings.provider === 'local'
+                ? localModelTurn.bind(null, settings.localModel ?? defaultLocalModel)
+                : modelTurn.bind(null, settings);
         const answer = await turn(
           [
             {

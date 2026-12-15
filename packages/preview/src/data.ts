@@ -61,6 +61,27 @@ export function project(state: State, id: string | null) {
   if (id && (!state.projects[id] || state.projects[id].status !== 'active'))
     fail('프로젝트를 찾을 수 없거나 삭제 중입니다.', 'NOT_FOUND');
 }
+/** Allows the project owner and its members. */
+export function usableProject(state: State, id: string | null, userId: string) {
+  project(state, id);
+  if (
+    id &&
+    state.projects[id]!.ownerId !== userId &&
+    !(state.team.members[id] ?? []).includes(userId)
+  )
+    fail('프로젝트를 찾을 수 없거나 삭제 중입니다.', 'NOT_FOUND');
+}
+/** Allows only the project owner. */
+export function ownedProject(state: State, id: string | null, userId: string) {
+  project(state, id);
+  if (id && state.projects[id]!.ownerId !== userId)
+    fail('공유 프로젝트는 소유자만 수정할 수 있습니다.', 'FORBIDDEN');
+}
+export function ownedSession(state: State, id: string, userId: string) {
+  const row = session(state, id);
+  if (row.ownerId !== userId) fail('작업을 찾을 수 없습니다.', 'NOT_FOUND');
+  return row;
+}
 export function builtinSkill(): Outputs['skills']['get'] {
   return {
     id: SKILL_CREATOR_ID,
@@ -112,15 +133,17 @@ export function saveSkill(
 }
 export function saveLibrary(
   state: State,
+  ownerId: string,
   projectId: string | null,
   name: string,
   data: Blob,
   replace: boolean,
 ): void {
-  project(state, projectId);
+  ownedProject(state, projectId, ownerId);
   if (data.size > uploadMaxBytes) fail('파일 크기 제한을 초과했습니다.', 'PAYLOAD_TOO_LARGE');
   const existing = Object.values(state.library).find(
-    (row) => row.projectId === projectId && row.name === name,
+    (row) =>
+      row.projectId === projectId && row.name === name && (projectId || row.ownerId === ownerId),
   );
   if (existing && !replace)
     fail('같은 이름의 자료가 있습니다. 교체하거나 다른 이름으로 추가하십시오.', 'CONFLICT');
@@ -128,6 +151,7 @@ export function saveLibrary(
   state.library[id] = {
     id,
     projectId,
+    ownerId,
     name,
     data,
     size: data.size,

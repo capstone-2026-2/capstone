@@ -27,6 +27,25 @@ function restore(files: File[]) {
     container.vfs.writeFileSync(name, Buffer.from(file.data, 'base64'));
   }
 }
+/** Returns the first read-only reference path that a command changed, added, or removed. */
+function changedReference() {
+  const fs = container.vfs;
+  const known = new Map(references.map((file) => [path(file.path), file.data]));
+  for (const [name, data] of known)
+    if (!fs.existsSync(name) || Buffer.from(fs.readFileSync(name)).toString('base64') !== data)
+      return name;
+  const visit = (name: string): string | undefined => {
+    if (!fs.existsSync(name)) return;
+    if (!fs.statSync(name).isDirectory()) return known.has(name) ? undefined : name;
+    for (const child of fs.readdirSync(name)) {
+      const found = visit(`${name}/${child}`);
+      if (found) return found;
+    }
+  };
+  return ['common', 'project', 'skills']
+    .map((folder) => visit(`/workspace/${folder}`))
+    .find(Boolean);
+}
 function remove(name: string) {
   const fs = container.vfs;
   if (!fs.existsSync(name)) return;
@@ -73,6 +92,11 @@ async function execute(value: { sync?: File[]; name: string; args: Record<string
           const result = await container.run(args.command, { cwd: '/workspace/work' });
           output = result.stdout + result.stderr;
           isError = result.exitCode !== 0;
+          const changed = changedReference();
+          if (changed) {
+            output += `${output && !output.endsWith('\n') ? '\n' : ''}cannot modify '${changed}': Permission denied\n`;
+            isError = true;
+          }
           break;
         }
         case 'read':

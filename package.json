@@ -14,7 +14,11 @@
     "db:migrate": "tsx packages/persistence/src/migrate.ts",
     "build": "pnpm --filter @workspace/web build",
     "preview:convert": "node packages/preview/scripts/prepare.mjs --convert",
-    "start:api": "tsx apps/api/src/main.ts"
+    "start:api": "tsx apps/api/src/main.ts",
+    "check:sandbox": "tsx scripts/sandbox-check.ts",
+    "check:recovery": "tsx scripts/recovery-check.ts",
+    "evaluate": "tsx scripts/evaluate.ts",
+    "sus": "tsx scripts/sus.ts"
   },
   "devDependencies": {
     "@earendil-works/chord": "1.5.0",

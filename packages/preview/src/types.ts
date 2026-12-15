@@ -17,7 +17,7 @@ export interface PreviewActor {
   workspaceId: string;
 }
 export interface ModelSettings {
-  provider?: 'local' | 'server' | 'terminal';
+  provider?: 'local' | 'server' | 'terminal' | 'demo';
   sandbox?: 'almostnode' | 'wasm';
   localModel?: LocalModelName;
   baseUrl: string;
@@ -42,7 +42,33 @@ export interface Request extends QueueItem {
   kind: 'input' | 'continue';
   started: boolean;
 }
+export interface PreviewUser {
+  id: string;
+  email: string;
+  name: string;
+  role: 'admin' | 'member';
+  disabled: boolean;
+  salt: string;
+  passwordHash: string;
+  createdAt: string;
+}
+export interface AuditRow {
+  id: string;
+  actorId: string | null;
+  action: string;
+  outcome: 'ok' | 'denied' | 'error';
+  resource: string | null;
+  createdAt: string;
+}
+export interface Team {
+  users: Record<string, PreviewUser>;
+  invitations: Record<string, { email: string; expiresAt: number; used: boolean }>;
+  members: Record<string, string[]>;
+  audit: AuditRow[];
+  current: string | null;
+}
 export interface Session {
+  ownerId: string;
   summary: Snapshot['session'];
   messages: ChatMessage[];
   wire: WireMessage[];
@@ -57,8 +83,9 @@ export interface State {
   generation: string;
   settings: ModelSettings;
   sessions: Record<string, Session>;
-  projects: Record<string, Outputs['projects']['create']>;
-  library: Record<string, Outputs['library']['list'][number] & { data: Blob }>;
+  projects: Record<string, Outputs['projects']['create'] & { ownerId: string }>;
+  library: Record<string, Outputs['library']['list'][number] & { data: Blob; ownerId: string }>;
   skills: Record<string, Outputs['skills']['get']>;
   registrations: Record<string, string>;
+  team: Team;
 }

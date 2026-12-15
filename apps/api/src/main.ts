@@ -1,9 +1,10 @@
 import 'dotenv/config';
 import { parseConfig } from '@workspace/contracts/config';
 import { connectDatabase } from '@workspace/persistence/db';
-import { Repository } from '@workspace/persistence/repository';
-import { OpenShell } from '@workspace/sandbox';
-import { AgentRuntime } from '@workspace/runtime';
+import { AccountRepository } from '@workspace/persistence/accounts';
+import { ErrorReporter } from '@workspace/contracts/errors';
+import { Accounts } from './accounts.js';
+import { RuntimeManager } from './runtime-manager.js';
 import { createServer } from './server.js';
 
 const config = parseConfig(process.env);
@@ -18,10 +19,10 @@ if (!lock.rows[0]?.locked) {
   await database.storagePool.end();
   throw new Error('Only one workspace runtime may run at a time');
 }
-const repository = new Repository(database, config.DEFAULT_USER_ID);
-const sandbox = new OpenShell(config);
-const runtime = new AgentRuntime(repository, sandbox, config);
-const server = createServer(runtime, config);
+const accounts = new Accounts(new AccountRepository(database.pool), config);
+const runtimes = new RuntimeManager(database, config);
+const server = createServer(runtimes, accounts, config);
+const errors = new ErrorReporter(() => server.log);
 let shutdownPromise: Promise<void> | undefined;
 function shutdown(): Promise<void> {
   shutdownPromise ??= (async () => {
@@ -29,14 +30,12 @@ function shutdown(): Promise<void> {
       await server.close();
     } finally {
       try {
-        await runtime.close();
+        await runtimes.close();
       } finally {
         owner.release(true);
         await Promise.all([
-          database.pool.end().catch(runtime.errors.handle({ event: 'database_close_failed' })),
-          database.storagePool
-            .end()
-            .catch(runtime.errors.handle({ event: 'storage_close_failed' })),
+          database.pool.end().catch(errors.handle({ event: 'database_close_failed' })),
+          database.storagePool.end().catch(errors.handle({ event: 'storage_close_failed' })),
         ]);
       }
     }
@@ -44,44 +43,44 @@ function shutdown(): Promise<void> {
   return shutdownPromise;
 }
 process.on('uncaughtExceptionMonitor', (error) => {
-  runtime.errors.report(error, { event: 'process_failed' });
+  errors.report(error, { event: 'process_failed' });
 });
 owner.on('error', (error) => {
-  runtime.errors.report(error, { event: 'runtime_owner_failed' });
+  errors.report(error, { event: 'runtime_owner_failed' });
   void shutdown().then(
     () => process.exit(1),
     (error) => {
-      runtime.errors.report(error, { event: 'shutdown_failed' });
+      errors.report(error, { event: 'shutdown_failed' });
       process.exit(1);
     },
   );
 });
 database.pool.on('error', (error) => {
-  runtime.errors.report(error, { event: 'database_connection_failed' });
+  errors.report(error, { event: 'database_connection_failed' });
 });
 database.storagePool.on('error', (error) => {
-  runtime.errors.report(error, { event: 'storage_connection_failed' });
+  errors.report(error, { event: 'storage_connection_failed' });
 });
 process.once('SIGTERM', () => {
   void shutdown().catch(
-    runtime.errors.handle({ event: 'shutdown_failed' }, async () => {
+    errors.handle({ event: 'shutdown_failed' }, async () => {
       process.exitCode = 1;
     }),
   );
 });
 process.once('SIGINT', () => {
   void shutdown().catch(
-    runtime.errors.handle({ event: 'shutdown_failed' }, async () => {
+    errors.handle({ event: 'shutdown_failed' }, async () => {
       process.exitCode = 1;
     }),
   );
 });
 try {
-  await sandbox.initialize();
-  await runtime.initialize();
+  await accounts.initialize();
+  await runtimes.initialize(accounts.database);
   await server.listen({ host: config.HOST, port: config.PORT });
 } catch (error) {
-  runtime.errors.report(error, { event: 'startup_failed' });
-  await shutdown().catch(runtime.errors.handle({ event: 'shutdown_failed' }));
+  errors.report(error, { event: 'startup_failed' });
+  await shutdown().catch(errors.handle({ event: 'shutdown_failed' }));
   process.exitCode = 1;
 }
