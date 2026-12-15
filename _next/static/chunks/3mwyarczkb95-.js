@@ -1,0 +1,1 @@
+(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push(["object"==typeof document?document.currentScript:void 0,38015,e=>{"use strict";let o=new Set;e.s(["reportDownload",0,function(e){for(let t of o)t(e)},"subscribeDownloads",0,function(e){return o.add(e),()=>{o.delete(e)}}])}]);
